@@ -380,6 +380,21 @@ function apiCpmList(p) {
       return !kw || normalizeText([m.code, m.name, m.drawing, m.modelCode, m.quoteNo, m.boardName].join(' ')).indexOf(kw) >= 0;
     });
     items.sort(function(a, b) { return String(b.lastDate).localeCompare(String(a.lastDate)); });
+    // ★ 注文書PDF・紐づけた見積書PDFのリンク（一覧の単価の横に表示）
+    try {
+      var byId = {}, quoteByNo = {}, orderByNo = {};
+      getAllMgmtData().forEach(function(r) {
+        var id = String(r[MGMT_COLS.ID - 1] || ''), qu = String(r[MGMT_COLS.QUOTE_PDF_URL - 1] || ''), ou = String(r[MGMT_COLS.ORDER_PDF_URL - 1] || '');
+        var qn = String(r[MGMT_COLS.QUOTE_NO - 1] || '').trim().toUpperCase(), on = String(r[MGMT_COLS.ORDER_NO - 1] || '').trim();
+        if (id) byId[id] = { q: qu, o: ou };
+        if (qn && qu && !quoteByNo[qn]) quoteByNo[qn] = qu;
+        if (on && ou && !orderByNo[on]) orderByNo[on] = ou;
+      });
+      items.forEach(function(m) {
+        m.orderPdfUrl = (byId[m.lastMgmtId] && byId[m.lastMgmtId].o) || orderByNo[String(m.lastOrderNo).trim()] || '';
+        m.quotePdfUrl = m.quoteNo ? ((byId[m.quoteMgmtId] && byId[m.quoteMgmtId].q) || quoteByNo[String(m.quoteNo).trim().toUpperCase()] || '') : '';
+      });
+    } catch (le) { Logger.log('[apiCpmList links] ' + le.message); }
     var clients = {};
     _cpmRows().forEach(function(r) { clients[r[CPM.CLIENT]] = (clients[r[CPM.CLIENT]] || 0) + 1; });
     return { success: true, items: items, clients: clients };

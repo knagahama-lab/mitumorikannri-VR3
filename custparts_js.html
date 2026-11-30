@@ -74,7 +74,7 @@ function cpmRender() {
   if (!items.length) { c.innerHTML = '<div class="loading">該当なし</div>'; return; }
   c.innerHTML = `<div style="overflow-x:auto;"><table><thead><tr>
       <th>取引先</th><th>客先部品コード</th><th>客先品名</th><th>図番</th><th>機種</th><th>区分</th><th>弊社見積</th>
-      <th>前回発注</th><th style="text-align:right;">前回数量</th><th style="text-align:right;">前回単価</th><th style="text-align:right;">回数</th><th>状態</th></tr></thead><tbody>` +
+      <th>前回発注</th><th style="text-align:right;">前回数量</th><th style="text-align:right;">前回単価</th><th style="white-space:nowrap;">PDF</th><th style="text-align:right;">回数</th><th>状態</th></tr></thead><tbody>` +
     items.slice(0, 500).map(m => {
       const priceDiff = m.quotePrice && m.lastPrice && m.quotePrice !== m.lastPrice;
       return `<tr style="cursor:pointer;" onclick="cpmOpen('${_ofq(m.client)}','${_ofq(m.code)}')">
@@ -90,6 +90,7 @@ function cpmRender() {
         <td style="font-size:12px;">${_esc(m.lastDate)} <span style="color:var(--text-sub);">No.${_esc(m.lastOrderNo)}</span></td>
         <td style="text-align:right;">${m.lastQty || ''}</td>
         <td style="text-align:right;" class="${priceDiff ? 'cpm-diff' : ''}" title="${priceDiff ? '見積単価 ' + _cpmYen(m.quotePrice) + ' と異なる' : ''}">${_cpmYen(m.lastPrice)}</td>
+        <td style="white-space:nowrap;font-size:11.5px;" onclick="event.stopPropagation();">${m.orderPdfUrl ? `<a href="${_esc(m.orderPdfUrl)}" target="_blank" title="注文書PDF No.${_esc(m.lastOrderNo)}">📦注文書</a>` : '<span style="color:#cbd5e1;">📦—</span>'} ${m.quotePdfUrl ? `<a href="${_esc(m.quotePdfUrl)}" target="_blank" title="見積書PDF ${_esc(m.quoteNo)}">📄見積書</a>` : (m.quoteNo ? '<span style="color:#cbd5e1;" title="見積書PDFが見つかりません">📄—</span>' : '')}</td>
         <td style="text-align:right;">${m.count >= 2 ? `<span class="of-tag ok">🔁 ${m.count}</span>` : m.count}</td>
         <td>${m.confirmed ? '<span class="of-tag ok">確認済</span>' : '<span class="of-tag warn">未確認</span>'}</td>
       </tr>`;
