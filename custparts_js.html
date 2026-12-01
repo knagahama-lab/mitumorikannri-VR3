@@ -118,8 +118,8 @@ function cpmRebuild() {
 function cpmDedupe() {
   _ofApi('cpmDedupe', { dryRun: true }, r => {
     if (!r.removed) { showToast('重複している品番はありません'); return; }
-    if (!confirm('同じ取引先・部品コードの重複が ' + r.removed + '行あります。1行にまとめますか？\n単価・前回の注文は一番新しい行の値にし、見積No・備考などは空欄を補います。\n実行前にシートのバックアップ（コピー）を作ります。')) return;
-    _ofApi('cpmDedupe', {}, x => { showToast('重複 ' + x.removed + '行をまとめました（バックアップ: ' + x.backup + '）'); cpmLoad(); });
+    if (!confirm('同じ取引先・部品コードの重複が ' + r.removed + '行あります。1行にまとめますか？\n単価・前回の注文は一番新しい行の値にし、見積No・備考などは空欄を補います。')) return;
+    _ofApi('cpmDedupe', {}, x => { showToast('重複 ' + x.removed + '行をまとめました'); cpmLoad(); });
   });
 }
 

@@ -8,7 +8,7 @@
 //     ・見積No・見積単価・弊社基板名・備考は、空欄ならほかの行の値で補う
 //     ・確認済はどれかが「確認済」なら確認済、発注回数は一番大きい値、初回発注日は一番古い日
 //     ・新単価（21〜23列目）は、新単価が入っている行のうち更新日時が新しい行の値
-//   まとめる前に、シートのコピー（バックアップ）を作る。
+//   バックアップのシートは作らない（客先品番マスタだけを更新）。
 //   注文書の取込（5分ごと）のついでに、1時間に1回だけ重複を確認して自動で整理する。
 // ============================================================
 
@@ -73,16 +73,14 @@ function apiCpmDedupe(p) {
     var rows = sh.getRange(2, 1, last - 1, CPM_WIDTH).getValues();
     var r = _cpmDedupeRows(rows);
     if (!r.removed || p.dryRun) return { success: true, removed: r.removed, dryRun: !!p.dryRun };
-    var name = '客先品番マスタ_重複整理前_' + Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyyMMdd_HHmm');
-    var ss = getSpreadsheet();
-    if (!ss.getSheetByName(name)) sh.copyTo(ss).setName(name);
+    // バックアップのシートは作らない（シートが増え続けるため）。客先品番マスタだけを更新する
     sh.getRange(2, 1, last - 1, CPM_WIDTH).clearContent();
     sh.getRange(2, 1, r.rows.length, CPM_WIDTH).setNumberFormat('@').setValues(r.rows.map(function (x) {
       return x.map(function (v) { return Object.prototype.toString.call(v) === '[object Date]' ? Utilities.formatDate(v, 'Asia/Tokyo', 'yyyy/MM/dd') : v; });
     }));
     SpreadsheetApp.flush();
-    Logger.log('[cpmDedupe] 重複 ' + r.removed + '行をまとめました（バックアップ: ' + name + '）');
-    return { success: true, removed: r.removed, remaining: r.rows.length, backup: name };
+    Logger.log('[cpmDedupe] 重複 ' + r.removed + '行をまとめました');
+    return { success: true, removed: r.removed, remaining: r.rows.length };
   } catch (e) {
     Logger.log('[apiCpmDedupe] ' + e.message + '\n' + e.stack);
     return { success: false, error: e.message };
