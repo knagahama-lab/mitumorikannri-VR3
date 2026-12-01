@@ -58,7 +58,7 @@ function cpRender(el) {
         return '<tr' + (!l.ours ? ' style="color:#94a3b8;"' : l.check === '不一致' ? ' style="background:#fef2f2;"' : '') + '>'
           + _cpTd(String(l.level), 'text-align:center;color:#94a3b8;') + _cpTd(_esc(l.code), 'white-space:nowrap;')
           + _cpTd('<span style="padding-left:' + ((l.level - 1) * 12) + 'px;">' + _esc(l.name) + '</span>', 'min-width:240px;') + _cpTd(_esc(l.supplier), 'max-width:140px;')
-          + _cpTd(!l.ours ? '' : l.inMaster ? '<span style="color:#166534;">登録済</span>' : '<span style="color:#b91c1c;">未登録</span>', 'white-space:nowrap;')
+          + _cpTd((!l.ours ? '' : l.inMaster ? '<span style="color:#166534;">登録済</span>' : '<span style="color:#b91c1c;">未登録</span>') + (l.nameRef ? '<br><small style="color:#c2410c;" title="このコードでは単価が無いため、同じ品名の品番の単価を使っています">品名で単価を参照<br>（' + _esc(l.nameRef) + '）</small>' : ''), 'white-space:nowrap;')
           + _cpTd(l.cur ? _cpYen(l.cur) + '<br><small style="color:#64748b;">' + _esc(l.curSrc) + '</small>' : '', 'text-align:right;white-space:nowrap;')
           + _cpTd(np, 'text-align:right;white-space:nowrap;' + (l.future ? 'background:#eff6ff;' : ''))
           + _cpTd(l.next !== null && l.next !== undefined ? '<b>' + _cpYen(l.next) + '</b><br><small style="color:#64748b;">' + _esc(l.nextSrc) + '</small>' + (l.future ? '<br><small style="color:#1d4ed8;">' + _esc(l.future.date) + '〜 ' + _cpYen(l.future.price) + '</small>' : '') : (l.ours ? '<span style="color:#b91c1c;">単価なし</span>' : ''), 'text-align:right;white-space:nowrap;background:#fefce8;')
@@ -140,7 +140,7 @@ function cpCsv() {
   _downloadCsv('構成表_単価チェック_' + CP.model + '_' + _today() + '.csv', ['機種', '階層', '部品コード', '品名', '発注先', '品番マスタ', '現行単価', '新単価', '新単価適用日', '新単価見積No', '次回の想定単価', '想定単価の出どころ', '最新の注文', '納入日', '数量', '注文単価', '単価チェック', '想定単価', '差額'],
     d.lines.filter(function (l) { return (!CP.model || l.model === CP.model) && (!CP.ours || l.ours); }).map(function (l) {
       var o = l.order || {};
-      return [l.model, l.level, l.code, l.name, l.supplier, l.ours ? (l.inMaster ? '登録済' : '未登録') : '', l.cur, l.newPrice, l.newDate, l.newQuoteNo, l.next, l.nextSrc, o.orderNo || '', o.delivery || o.date || '', o.qty || '', o.price || '', l.check, l.expect, l.diff].map(function (x) { return x === null || x === undefined ? '' : x; });
+      return [l.model, l.level, l.code, l.name, l.supplier, l.ours ? (l.inMaster ? '登録済' : '未登録') + (l.nameRef ? '（品名で ' + l.nameRef + ' の単価）' : '') : '', l.cur, l.newPrice, l.newDate, l.newQuoteNo, l.next, l.nextSrc, o.orderNo || '', o.delivery || o.date || '', o.qty || '', o.price || '', l.check, l.expect, l.diff].map(function (x) { return x === null || x === undefined ? '' : x; });
     }));
 }
 

@@ -29,7 +29,7 @@
   <div class="of-summary" id="cpm-summary"></div>
   <div class="cpm-tabs" id="cpm-tabs"></div>
   <div class="of-toolbar">
-    <div class="search-box"><input type="text" id="cpm-search" placeholder="部品コード・品名・図番・機種・見積No.で検索（部品コードを完全入力してEnterで詳細）" oninput="cpmRender()" onkeydown="if(event.key==='Enter')cpmQuickLookup(this.value)"></div>
+    <div class="search-box"><input type="text" id="cpm-search" placeholder="品名・部品コード・図番・機種・見積No.で検索（品名は空白・全角半角を無視。コードを完全入力してEnterで詳細）" oninput="cpmRender()" onkeydown="if(event.key==='Enter')cpmQuickLookup(this.value)"></div>
     <label style="font-size:12px;display:flex;align-items:center;gap:4px;"><input type="checkbox" id="cpm-unconfirmed" onchange="cpmRender()"> 未確認のみ</label>
     <label style="font-size:12px;display:flex;align-items:center;gap:4px;"><input type="checkbox" id="cpm-noquote" onchange="cpmRender()"> 見積未紐づけのみ</label>
   </div>

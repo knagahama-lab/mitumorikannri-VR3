@@ -47,6 +47,18 @@ function _cpMaster() {
   return out;
 }
 
+/** 客先品番マスタの品名索引：品名 → 前回発注日が一番新しい品番（客先コードは機種ごとに変わるため、品名でも単価を引く） */
+function _cpMasterByName(master) {
+  var out = {};
+  Object.keys(master).forEach(function (code) {
+    var m = master[code], k = _cpNameKey(m.name); if (!k || !_cpHasPrice(m)) return;
+    var cur = out[k];
+    if (!cur || String(m.lastDate || '') > String(cur.lastDate || '')) out[k] = m;
+  });
+  return out;
+}
+function _cpHasPrice(m) { return !!m && ((m.lastPrice !== null && m.lastPrice !== undefined) || (m.quotePrice !== null && m.quotePrice !== undefined) || (m.newPrice !== null && m.newPrice !== undefined)); }
+
 /** 注文書の明細：部品コード別・品名別（新しい順） */
 function _cpOrders() {
   var lines = _cpmOrderLines(), byCode = {}, byName = {};
@@ -99,15 +111,17 @@ function _cpJudge(m, orders, today) {
 /** API：構成表の各品番の単価・注文チェック */
 function apiCpList(p) {
   try {
-    var rows = _csReadLines(), master = _cpMaster(), od = _cpOrders(), today = _cpToday();
+    var rows = _csReadLines(), master = _cpMaster(), od = _cpOrders(), today = _cpToday(), mByName = _cpMasterByName(master);
     var lines = rows.map(function (r) {
-      var code = _cpmCode(r[6]), name = _cpStr(r[7]), m = master[code] || null;
+      var code = _cpmCode(r[6]), name = _cpStr(r[7]), m0 = master[code] || null;
+      // ★ コードで単価が取れない時は、同じ品名の品番（別の機種のコード）の単価を使う
+      var m = _cpHasPrice(m0) ? m0 : (mByName[_cpNameKey(name)] || m0), nameRef = (m && m !== m0) ? m.code : '';
       var byCode = code ? (od.byCode[code] || []) : [], orders = byCode.length ? byCode : (od.byName[_cpNameKey(name)] || []);
       var j = _cpJudge(m, orders, today), o = orders[0] || null;
       return {
         model: _cpStr(r[0]), ver: _cpStr(r[1]), seq: Number(r[2]) || 0, level: Number(r[3]) || 1, supplierCode: _cpStr(r[4]), supplier: _cpStr(r[5]),
         code: code, name: name, dest: _cpStr(r[8]), unitQty: _cpNum(r[9]), note: _cpStr(r[14]),
-        ours: _cpOurs(r[4], r[5]), inMaster: !!m, masterName: m ? m.name : '',
+        ours: _cpOurs(r[4], r[5]), inMaster: !!m0, masterName: m ? m.name : '', nameRef: nameRef,
         quoteNo: m ? m.quoteNo : '', quotePrice: m ? m.quotePrice : null,
         newPrice: m ? m.newPrice : null, newDate: m ? m.newDate : '', newQuoteNo: m ? m.newQuoteNo : '',
         cur: j.cur, curSrc: j.curSrc, next: j.next, nextSrc: j.nextSrc, future: j.future,
@@ -254,7 +268,7 @@ function _cpExportSheet(ss, now) {
   var v = function (x) { return x === null || x === undefined ? '' : x; };
   var rows = r.lines.map(function (l) {
     var o = l.order || {};
-    return [l.model, l.level, l.code, l.name, l.supplier, l.ours ? '○' : '', l.ours ? (l.inMaster ? '登録済' : '未登録') : '', v(l.cur), l.curSrc,
+    return [l.model, l.level, l.code, l.name, l.supplier, l.ours ? '○' : '', l.ours ? (l.inMaster ? '登録済' : '未登録') + (l.nameRef ? '（品名で ' + l.nameRef + ' の単価）' : '') : '', v(l.cur), l.curSrc,
       v(l.newPrice), l.newDate, l.newQuoteNo, v(l.next), l.nextSrc, o.orderNo || '', o.delivery || '', o.date || '', v(o.qty), v(o.price),
       o.qty && o.price ? Math.round(o.qty * o.price * 100) / 100 : '',
       l.check, v(l.expect), l.expSrc, v(l.diff), o.by ? o.by + 'で照合' : '', l.quoteNo, v(l.quotePrice)];
@@ -273,6 +287,7 @@ function _cpExportSheet(ss, now) {
     sh.setConditionalFormatRules([
       rule(col(21), '不一致', '#FEE2E2', '#B91C1C'), rule(col(21), '一致', '#DCFCE7', '#166534'),
       rule(col(7), '未登録', '#FEE2E2', '#B91C1C'),
+      SpreadsheetApp.newConditionalFormatRule().whenTextContains('品名で').setBackground('#FFEDD5').setFontColor('#9A3412').setRanges([col(7)]).build(),
       SpreadsheetApp.newConditionalFormatRule().whenFormulaSatisfied('=$F2=""').setFontColor('#94A3B8').setRanges([sh.getRange(2, 1, rows.length, H.length)]).build(),
     ]);
     col(13).setBackground('#FEF9C3').setFontWeight('bold');

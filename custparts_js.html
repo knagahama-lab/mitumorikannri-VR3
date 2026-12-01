@@ -51,8 +51,18 @@ function _cpmFiltered() {
     if (onlyNoQuote && m.quoteNo) return false;
     if (!kws.length) return true;
     const t = normalizeSearchText([m.code, m.name, m.drawing, m.modelCode, m.quoteNo, m.boardName, m.lastOrderNo].join(' '));
-    return kws.every(k => t.includes(k));
+    if (kws.every(k => t.includes(k))) return true;
+    // ★ 品名は空白・全角半角の違いを無視して探す（客先コードは機種ごとに変わるため、品名で探すことが多い）
+    const q = _cpmNk(kws.join(''));
+    return q.length >= 2 && (_cpmNk(m.name).includes(q) || _cpmNk(m.boardName).includes(q));
   });
+}
+/** 品名の比較用：全角半角・大小文字・空白の違いを無視 */
+function _cpmNk(s) { return String(s || '').normalize('NFKC').toUpperCase().replace(/[\s\u3000]/g, ''); }
+/** 同じ品名の別コード（機種違い） */
+function _cpmSameName(m) {
+  const k = _cpmNk(m.name); if (!k) return [];
+  return CPMS.items.filter(x => x !== m && x.code !== m.code && _cpmNk(x.name) === k);
 }
 
 function cpmRender() {
@@ -101,7 +111,10 @@ function cpmQuickLookup(v) {
   const code = String(v || '').replace(/\s/g, '').toUpperCase(); if (!code) return;
   const hits = CPMS.items.filter(m => m.code.toUpperCase() === code);
   if (hits.length === 1) cpmOpen(hits[0].client, hits[0].code);
-  else if (!hits.length) showToast('部品コード ' + code + ' はマスタに未登録です（新規品番）');
+  else if (!hits.length) {
+    const n = _cpmFiltered().length;
+    showToast(n ? '部品コードとしては未登録です。品名などで ' + n + '件見つかりました（一覧に表示中）' : '部品コード・品名とも見つかりません（新規品番）', !n);
+  }
 }
 
 function cpmRebuild() {
@@ -142,7 +155,12 @@ function _cpmRenderDetail() {
   if (!m) { document.getElementById('cpm-modal-body').innerHTML = '<div class="loading">マスタに未登録です</div>'; return; }
   const suggest = !m.quoteNo ? (h.find(x => x.linkedQuote && x.linkedQuote !== '(複数)') || {}).linkedQuote : '';
   const prices = [...new Set(h.map(x => x.price))];
-  let html = `
+  const same = _cpmSameName(m);
+  const sameHtml = same.length ? `<div style="margin:0 0 10px;border:1px solid #fed7aa;background:#fff7ed;border-radius:6px;padding:8px 10px;font-size:12px;">
+      <b style="color:#9a3412;">同じ品名の別コード（機種違い）${same.length}件</b>
+      <table style="width:100%;margin-top:4px;font-size:12px;"><tr style="color:var(--text-sub);"><td>客先部品コード</td><td>機種</td><td>前回発注</td><td style="text-align:right;">前回単価</td><td>弊社見積</td></tr>
+      ${same.slice(0, 20).map(x => `<tr style="cursor:pointer;" onclick="cpmOpen('${_ofq(x.client)}','${_ofq(x.code)}')"><td class="cpm-code">${_esc(x.code)}</td><td>${_esc(x.modelCode)}</td><td>${_esc(x.lastDate)}</td><td style="text-align:right;">${_cpmYen(x.lastPrice)}</td><td>${_esc(x.quoteNo)} ${x.quotePrice ? _cpmYen(x.quotePrice) : ''}</td></tr>`).join('')}</table></div>` : '';
+  let html = sameHtml + `
     <div style="font-size:13px;margin-bottom:10px;"><b>${_esc(m.name)}</b>
       <div style="font-size:12px;color:var(--text-sub);margin-top:2px;">${_esc(m.client)}｜図番 ${_esc(m.drawing || '—')}｜機種 ${_esc(m.modelCode || '—')}｜初回 ${_esc(m.firstDate)}｜発注 ${m.count}回</div></div>
     <div class="of-grid2">
