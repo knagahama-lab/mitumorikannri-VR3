@@ -124,7 +124,9 @@ function _processThreads(threads, configs, isInbox) {
     for (var j = 0; j < msgs.length; j++) {
       var msg   = msgs[j];
       var msgId = msg.getId();
-      if (isMessageAlreadyProcessed(msgId)) continue;
+      if (_gmDone(msgId)) continue;                          // ★ 取込済み・あきらめたメール（60_gmail_done.gs）
+      if (isMessageAlreadyProcessed(msgId)) { _gmMark(msgId, true); continue; }
+      var hadTarget = false, allOk = true;
 
       var fromAddr = msg.getFrom();
       var toAddr   = msg.getTo();
@@ -139,16 +141,20 @@ function _processThreads(threads, configs, isInbox) {
         var cfg = matchEmailConfig(name, subject, fromAddr, toAddr);
         if (!cfg) continue;
 
+        hadTarget = true;
         try {
           if (cfg.docType === 'quote') {
             _processQuotePdf(att, msg, msgId);
           } else {
-            _processOrderPdf(att, msg, msgId, cfg.orderType || '');
+            if (_processOrderPdf(att, msg, msgId, cfg.orderType || '') === false) allOk = false;
           }
         } catch(e) {
+          allOk = false;
           Logger.log('[PROCESS ERROR] ' + name + ': ' + e.message);
         }
       }
+      // ★ 取込が済んだメールは二度と処理しない。失敗は時間をおいて数回だけやり直す
+      if (hadTarget) _gmMark(msgId, allOk, subject);
     }
   }
 }
@@ -263,12 +269,13 @@ function _processOrderPdf(attachment, gmailMsg, msgId, orderType) {
   var ocr = extractPdfData(file, 'order');
   if (!ocr) {
     Logger.log('[OCR SKIP] ' + fileName);
-    _logOcrResult(fileName, 'ocr_failed', '');
-    return;
+    try { file.setTrashed(true); } catch (te) {}   // 失敗したコピーは残さない（やり直しのたびに増えるため）
+    return false;
   }
 
   var finalOrderType = orderType || ocr.orderType || '';
   _saveOrderData(ocr, finalOrderType, pdfUrl, folderUrl, msgId, gmailMsg.getSubject());
+  return true;
 }
 
 function _saveOrderData(ocr, orderType, pdfUrl, folderUrl, msgId, fallbackSubject) {
