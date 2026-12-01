@@ -381,18 +381,39 @@ function apiCpmList(p) {
     });
     items.sort(function(a, b) { return String(b.lastDate).localeCompare(String(a.lastDate)); });
     // ★ 注文書PDF・紐づけた見積書PDFのリンク（一覧の単価の横に表示）
+    //   見積書：管理シート（管理ID → 見積番号）→ 見積台帳の保存先URL。見積番号は全角・空白・ダッシュの違いを無視
+    //   注文書：管理シート（前回の管理ID → 発注書番号）→ 注文書シートの明細（部品コードの最新）
     try {
+      var nq = function(s) { return String(s || '').normalize('NFKC').toUpperCase().replace(/\s/g, '').replace(/[‐‑‒–—―−ー－]/g, '-'); };
+      var isUrl = function(u) { return /^https?:\/\//.test(String(u || '').trim()); };
       var byId = {}, quoteByNo = {}, orderByNo = {};
       getAllMgmtData().forEach(function(r) {
-        var id = String(r[MGMT_COLS.ID - 1] || ''), qu = String(r[MGMT_COLS.QUOTE_PDF_URL - 1] || ''), ou = String(r[MGMT_COLS.ORDER_PDF_URL - 1] || '');
-        var qn = String(r[MGMT_COLS.QUOTE_NO - 1] || '').trim().toUpperCase(), on = String(r[MGMT_COLS.ORDER_NO - 1] || '').trim();
-        if (id) byId[id] = { q: qu, o: ou };
-        if (qn && qu && !quoteByNo[qn]) quoteByNo[qn] = qu;
-        if (on && ou && !orderByNo[on]) orderByNo[on] = ou;
+        var id = String(r[MGMT_COLS.ID - 1] || ''), qu = String(r[MGMT_COLS.QUOTE_PDF_URL - 1] || '').trim(), ou = String(r[MGMT_COLS.ORDER_PDF_URL - 1] || '').trim();
+        var qn = nq(r[MGMT_COLS.QUOTE_NO - 1]), on = nq(r[MGMT_COLS.ORDER_NO - 1]);
+        if (id) byId[id] = { q: isUrl(qu) ? qu : '', o: isUrl(ou) ? ou : '' };
+        if (qn && isUrl(qu) && !quoteByNo[qn]) quoteByNo[qn] = qu;
+        if (on && isUrl(ou) && !orderByNo[on]) orderByNo[on] = ou;
       });
+      try {
+        var lg = getSpreadsheet().getSheetByName(CONFIG.SHEET_LEDGER);
+        if (lg && lg.getLastRow() > 1) {
+          lg.getRange(2, 1, lg.getLastRow() - 1, Math.max(LEDGER_COLS.SAVE_URL, LEDGER_COLS.QUOTE_NO)).getValues().forEach(function(r) {
+            var qn = nq(r[LEDGER_COLS.QUOTE_NO - 1]), u = String(r[LEDGER_COLS.SAVE_URL - 1] || '').trim();
+            if (qn && isUrl(u) && !quoteByNo[qn]) quoteByNo[qn] = u;
+          });
+        }
+      } catch (lge) { Logger.log('[apiCpmList ledger] ' + lge.message); }
+      var orderByCode = {};
+      try {
+        _cpmOrderLines().forEach(function(l) {
+          var c = _cpmCode(l.storedCode || l.code); if (!c || !isUrl(l.orderPdfUrl)) return;
+          var cur = orderByCode[c];
+          if (!cur || String(l.orderDate) > String(cur.d)) orderByCode[c] = { u: l.orderPdfUrl, d: l.orderDate };
+        });
+      } catch (ole) { Logger.log('[apiCpmList orders] ' + ole.message); }
       items.forEach(function(m) {
-        m.orderPdfUrl = (byId[m.lastMgmtId] && byId[m.lastMgmtId].o) || orderByNo[String(m.lastOrderNo).trim()] || '';
-        m.quotePdfUrl = m.quoteNo ? ((byId[m.quoteMgmtId] && byId[m.quoteMgmtId].q) || quoteByNo[String(m.quoteNo).trim().toUpperCase()] || '') : '';
+        m.orderPdfUrl = (byId[m.lastMgmtId] && byId[m.lastMgmtId].o) || orderByNo[nq(m.lastOrderNo)] || (orderByCode[_cpmCode(m.code)] || {}).u || '';
+        m.quotePdfUrl = m.quoteNo ? ((byId[m.quoteMgmtId] && byId[m.quoteMgmtId].q) || quoteByNo[nq(m.quoteNo)] || '') : '';
       });
     } catch (le) { Logger.log('[apiCpmList links] ' + le.message); }
     var clients = {};
