@@ -31,8 +31,14 @@ const _cpmYen = n => n ? '¥' + Number(n).toLocaleString() : '—';
 
 function cpmLoad() {
   const c = document.getElementById('cpm-container');
-  if (!CPMS.items.length) c.innerHTML = '<div class="loading"><div class="spinner"></div></div>';
-  _ofApi('cpmList', {}, res => { CPMS.items = res.items; CPMS.clients = res.clients; cpmRender(); });
+  if (!CPMS.items.length) c.innerHTML = '<div class="loading"><div class="spinner"></div><br>読み込み中...</div>';
+  const wd = (typeof _loadWatchdog === 'function') ? _loadWatchdog(c, 'cpmLoad') : null;
+  const fail = msg => { if (wd) clearTimeout(wd); if (!CPMS.items.length) c.innerHTML = (typeof _loadErrorHtml === 'function') ? _loadErrorHtml(msg, 'cpmLoad') : '<div class="loading">⚠️ ' + _esc(msg) + '</div>'; };
+  _ofApi('cpmList', {}, res => {
+    if (wd) clearTimeout(wd);
+    try { CPMS.items = res.items || []; CPMS.clients = res.clients || []; cpmRender(); }
+    catch (e) { console.error(e); fail('表示に失敗しました: ' + e.message); }
+  }, err => fail((err && (err.error || err.message)) || '読み込みに失敗しました'));
   // 見積No.の候補（見積書一覧のデータを流用）
   const dl = document.getElementById('cpm-dl-quotes');
   if (dl && (_allQuotes || []).length && !dl.children.length) {

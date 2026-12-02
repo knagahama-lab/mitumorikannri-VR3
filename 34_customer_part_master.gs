@@ -403,13 +403,21 @@ function apiCpmList(p) {
           });
         }
       } catch (lge) { Logger.log('[apiCpmList ledger] ' + lge.message); }
+      // 注文書シートは「部品コード・PDF・発注日」の列だけを読む（明細の解析は重く、一覧が読み込み中のままになったため）
       var orderByCode = {};
       try {
-        _cpmOrderLines().forEach(function(l) {
-          var c = _cpmCode(l.storedCode || l.code); if (!c || !isUrl(l.orderPdfUrl)) return;
-          var cur = orderByCode[c];
-          if (!cur || String(l.orderDate) > String(cur.d)) orderByCode[c] = { u: l.orderPdfUrl, d: l.orderDate };
-        });
+        var os = getSpreadsheet().getSheetByName(CONFIG.SHEET_ORDERS), oLast = os ? os.getLastRow() : 0;
+        if (oLast > 1 && os.getLastColumn() >= CPM_ORDER_CODE_COL) {
+          var n = oLast - 1;
+          var cc = os.getRange(2, CPM_ORDER_CODE_COL, n, 1).getValues();
+          var pu = os.getRange(2, ORDER_COLS.PDF_URL, n, 1).getValues();
+          var od = os.getRange(2, ORDER_COLS.ORDER_DATE, n, 1).getValues();
+          for (var oi = 0; oi < n; oi++) {
+            var c = _cpmCode(cc[oi][0]), u = String(pu[oi][0] || '').trim(); if (!c || !isUrl(u)) continue;
+            var d = _ofDate(od[oi][0]) || '', cur = orderByCode[c];
+            if (!cur || String(d) >= String(cur.d)) orderByCode[c] = { u: u, d: d };
+          }
+        }
       } catch (ole) { Logger.log('[apiCpmList orders] ' + ole.message); }
       items.forEach(function(m) {
         m.orderPdfUrl = (byId[m.lastMgmtId] && byId[m.lastMgmtId].o) || orderByNo[nq(m.lastOrderNo)] || (orderByCode[_cpmCode(m.code)] || {}).u || '';
