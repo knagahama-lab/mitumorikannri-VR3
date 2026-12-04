@@ -12,6 +12,10 @@
   table.asm .asm-bad{ color:#dc2626; }
   table.asm .asm-ok{ color:#15803d; }
   table.asm tr.asm-off td{ color:#94a3b8; }
+  table.asm td.asm-eco{ background:#ecfdf5; }
+  table.asm .asm-item{ display:inline-block; margin-top:2px; padding:0 6px; border-radius:8px; background:#16a34a; color:#fff; font-size:10.5px; font-weight:700; }
+  table.asm tr.asm-sum td{ background:#dcfce7; font-weight:700; }
+  table.asm tr.asm-sum.sale td.v{ background:#bbf7d0; }
   .asm-bands{ display:grid; grid-template-columns:90px repeat(8, minmax(0,1fr)); gap:4px; align-items:center; font-size:11px; }
   .asm-bands input{ width:100%; padding:5px 6px; border:1px solid var(--border); border-radius:5px; font-size:12px; text-align:right; box-sizing:border-box; }
   .asm-bands .h{ font-weight:700; color:var(--text-sub); text-align:center; }
@@ -22,7 +26,9 @@
 // 組立費マスタ：枠構成 × 基板種別 ごとの 原価・販売単価（見本機／数量帯6区分／中古基板使用）
 //   金額を変えるときは変更理由と適用日が必須（履歴に残る）。提出見積書・コスト査定表・仕入見積書を添付できる。
 // ============================================================
-const ASM = { rows: [], bands: [], docKinds: ['提出見積書', 'コスト査定表', '仕入見積書'], loaded: false, loading: false, frame: '', q: '', showOff: false, edit: null, docsId: null };
+const ASM_ITEMS = ['組立費', '解体費', 'ICT検査費', 'FCT検査費'];   // 解体費・ICT検査費・FCT検査費 = エコリユース
+const _asmIsEco = r => r.item && r.item !== '組立費';
+const ASM = { ecoOnly: false, rows: [], bands: [], docKinds: ['提出見積書', 'コスト査定表', '仕入見積書'], loaded: false, loading: false, frame: '', q: '', showOff: false, edit: null, docsId: null };
 const ASM_DOC_ACCEPT = '.pdf,.png,.jpg,.jpeg,.xlsx,.xls,.xlsm,.csv';
 const _asmV = v => v === '' || v == null ? '' : v === '-' ? '-' : Number(v).toLocaleString('ja-JP', { maximumFractionDigits: 2 });
 const _asmIsNum = v => typeof v === 'number' && !isNaN(v);
@@ -41,13 +47,15 @@ function asmLoad(force) {
 function _asmFiltered() {
   const kws = normalizeSearchText(ASM.q || '').split(/\s+/).filter(Boolean);
   // 後から追加した行も同じ枠構成のまとまりに入るよう、枠構成の初出順 → 行の順に並べる
-  const fo = {}; ASM.rows.forEach((r, i) => { if (!(r.frame in fo)) fo[r.frame] = i; });
-  const sorted = ASM.rows.map((r, i) => [r, i]).sort((a, b) => (fo[a[0].frame] - fo[b[0].frame]) || (a[1] - b[1])).map(x => x[0]);
+  const fo = {}, ko = {}; ASM.rows.forEach((r, i) => { if (!(r.frame in fo)) fo[r.frame] = i; const k = r.frame + '|' + r.kind; if (!(k in ko)) ko[k] = i; });
+  const io = r => { const i = ASM_ITEMS.indexOf(r.item || '組立費'); return i < 0 ? 99 : i; };
+  const sorted = ASM.rows.map((r, i) => [r, i]).sort((a, b) => (fo[a[0].frame] - fo[b[0].frame]) || (ko[a[0].frame + '|' + a[0].kind] - ko[b[0].frame + '|' + b[0].kind]) || (io(a[0]) - io(b[0])) || (a[1] - b[1])).map(x => x[0]);
   return sorted.filter(r => {
     if (!ASM.showOff && r.status === '廃止') return false;
     if (ASM.frame && r.frame !== ASM.frame) return false;
+    if (ASM.ecoOnly && !_asmIsEco(r) && !ASM.rows.some(x => _asmIsEco(x) && x.frame === r.frame && x.kind === r.kind)) return false;
     if (!kws.length) return true;
-    const t = normalizeSearchText([r.frame, r.kind, r.quoteNo, r.note].join(' '));
+    const t = normalizeSearchText([r.frame, r.kind, r.item, _asmIsEco(r) ? 'エコリユース' : '', r.quoteNo, r.note].join(' '));
     return kws.every(k => t.includes(k));
   });
 }
@@ -61,12 +69,13 @@ function asmRenderInto(el) {
   let html = `<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:8px;">
       <span style="font-size:12px;color:var(--text-sub);">枠構成：</span>${chip('', 'すべて ' + ASM.rows.length)}${frames.map(f => chip(f, f)).join('')}
       <input type="text" placeholder="基板種別・見積No・備考で検索" value="${_esc(ASM.q)}" oninput="ASM.q=this.value;clearTimeout(window._asmT);window._asmT=setTimeout(()=>asmRenderInto(document.getElementById('bpt-table')),250)" style="flex:1;min-width:180px;padding:6px 10px;border:1px solid var(--border);border-radius:6px;font-size:12px;">
+      <label style="font-size:12px;display:flex;gap:4px;align-items:center;color:#15803d;"><input type="checkbox" ${ASM.ecoOnly ? 'checked' : ''} onchange="ASM.ecoOnly=this.checked;asmRenderInto(document.getElementById('bpt-table'))"> ♻ エコリユースのある基板だけ</label>
       <label style="font-size:12px;display:flex;gap:4px;align-items:center;"><input type="checkbox" ${ASM.showOff ? 'checked' : ''} onchange="ASM.showOff=this.checked;asmRenderInto(document.getElementById('bpt-table'))"> 廃止も表示</label>
       <button class="btn btn-primary btn-sm" onclick="asmOpenEdit(null)">＋ 組立費を追加</button>
       <button class="btn btn-outline btn-sm" onclick="asmCsv()" style="color:#16a34a;border-color:#16a34a;">📥 CSV</button>
       <button class="btn btn-outline btn-sm" onclick="asmLoad(true)">↻</button>
     </div>
-    <div style="font-size:12px;color:var(--text-sub);margin-bottom:6px;">黄色の行＝<b>販売単価</b>（弊社の提出価格）／白の行＝<b>原価</b>（仕入単価）。単価の横の 📎 は、そのロット数の見積書（原価の行＝仕入見積書、販売単価の行＝サン電子提出見積書）。販売単価の下の小さな数字は 販売単価 − 原価（赤は逆ざや）。「-」は対象外、空欄は未設定。<b>金額を変えるときは変更理由と適用日が必須</b>です（履歴に残ります）。</div>`;
+    <div style="font-size:12px;color:var(--text-sub);margin-bottom:6px;">黄色の行＝<b>販売単価</b>（弊社の提出価格）／白の行＝<b>原価</b>（仕入単価）。単価の横の 📎 は、そのロット数の見積書（原価の行＝仕入見積書、販売単価の行＝サン電子提出見積書）。販売単価の下の小さな数字は 販売単価 − 原価（赤は逆ざや）。「-」は対象外、空欄は未設定。緑の <span style="background:#16a34a;color:#fff;border-radius:8px;padding:0 5px;">♻</span> はエコリユースの基板で発生する 解体費・ICT検査費・FCT検査費 で、その下の緑の行が エコリユース合計（組立費＋解体費＋ICT＋FCT）です。<b>金額を変えるときは変更理由と適用日が必須</b>です（履歴に残ります）。</div>`;
   if (!rows.length) { el.innerHTML = html + '<div class="loading">該当なし</div>'; return; }
   const B = ASM.bands;
   html += `<div class="bpt-wrap"><table class="asm"><thead>
@@ -74,7 +83,15 @@ function asmRenderInto(el) {
         <th rowspan="2">見積No</th><th rowspan="2">備考</th><th rowspan="2">添付資料</th><th rowspan="2">操作</th></tr>
     <tr>${B.slice(1, 7).map(b => `<th>${_esc(b)}</th>`).join('')}</tr></thead><tbody>`;
   let curFrame = null;
-  rows.forEach(r => {
+  const sumRow = (frame, kind) => {
+    const g = ASM.rows.filter(x => x.frame === frame && x.kind === kind && x.status !== '廃止');
+    if (!g.some(_asmIsEco)) return '';
+    const sum = key => B.map((_, i) => { const v = g.map(x => x[key][i]).filter(_asmIsNum); return v.length ? Math.round(v.reduce((a, b) => a + b, 0) * 100) / 100 : ''; });
+    const c = sum('cost'), sl = sum('sale');
+    return `<tr class="asm-sum"><td rowspan="2" style="font-size:11px;">♻ エコリユース合計<br><span style="font-weight:400;">${_esc(g.map(x => x.item || '組立費').join('＋'))}</span></td><td>原価</td>${c.map(v => `<td class="num">${_asmV(v)}</td>`).join('')}<td colspan="4" rowspan="2"></td></tr>
+      <tr class="asm-sum sale"><td>販売単価</td>${sl.map((v, i) => { const d = _asmIsNum(v) && _asmIsNum(c[i]) ? Math.round((v - c[i]) * 100) / 100 : null; return `<td class="num v">${_asmV(v)}${d === null ? '' : `<span class="asm-p ${d < 0 ? 'asm-bad' : 'asm-ok'}">${d < 0 ? '⚠ ' : '+'}${d.toLocaleString('ja-JP', { maximumFractionDigits: 2 })}</span>`}</td>`; }).join('')}</tr>`;
+  };
+  rows.forEach((r, ri) => {
     if (r.frame !== curFrame) { curFrame = r.frame; html += `<tr class="asm-frame"><td colspan="14">${_esc(r.frame)}</td></tr>`; }
     const off = r.status === '廃止' ? ' asm-off' : '';
     const clip = (kind, i) => {
@@ -87,31 +104,37 @@ function asmRenderInto(el) {
       return `<td class="num v">${_asmV(s)}${clip('提出見積書', i)}${d === null ? '' : `<span class="asm-p ${d < 0 ? 'asm-bad' : 'asm-ok'}">${d < 0 ? '⚠ ' : '+'}${d.toLocaleString('ja-JP', { maximumFractionDigits: 2 })}</span>`}</td>`;
     };
     const docs = ASM.docKinds.filter(k => r.docs && r.docs[k]).map(k => `<div style="white-space:nowrap;"><a href="${_esc(r.docs[k].url)}" target="_blank" title="${_esc(r.docs[k].name)}（${_esc(r.docs[k].date)}）">📎 ${_esc(k)}</a>${r.docs[k].count > 1 ? ` <span class="pt-muted">(${r.docs[k].count}版)</span>` : ''}</div>`).join('') || '<span class="pt-muted">—</span>';
-    html += `<tr class="asm-cost${off}"><td class="asm-kind" rowspan="2">${_esc(r.kind)}${r.status === '廃止' ? ' <span class="bpt-tag warn">廃止</span>' : ''}</td><td>原価</td>${r.cost.map((v, i) => `<td class="num">${_asmV(v)}${clip('仕入見積書', i)}</td>`).join('')}
+    html += `<tr class="asm-cost${off}"><td class="asm-kind${_asmIsEco(r) ? ' asm-eco' : ''}" rowspan="2">${_asmIsEco(r) ? `<span style="font-weight:400;font-size:11px;color:#475569;">${_esc(r.kind)}</span><br><span class="asm-item">♻ ${_esc(r.item)}</span>` : _esc(r.kind)}${r.status === '廃止' ? ' <span class="bpt-tag warn">廃止</span>' : ''}</td><td>原価</td>${r.cost.map((v, i) => `<td class="num">${_asmV(v)}${clip('仕入見積書', i)}</td>`).join('')}
         <td rowspan="2" style="white-space:nowrap;">${_esc(r.quoteNo)}</td><td rowspan="2" style="max-width:220px;font-size:11px;">${_esc(r.note)}</td>
         <td rowspan="2" style="font-size:11.5px;">${docs}</td>
         <td rowspan="2"><div class="bpt-ops">
           <button class="btn btn-outline btn-sm" onclick="asmOpenEdit('${_esc(r.id)}')">✏️ 編集</button>
           <button class="btn btn-outline btn-sm" onclick="asmOpenHistory('${_esc(r.id)}')">📜 履歴 ${r.histCount || 0}</button>
-          <button class="btn btn-outline btn-sm" onclick="asmOpenDocs('${_esc(r.id)}')">📎</button></div></td></tr>
+          <button class="btn btn-outline btn-sm" onclick="asmOpenDocs('${_esc(r.id)}')">📎</button>
+          ${_asmIsEco(r) ? '' : `<button class="btn btn-outline btn-sm" style="color:#15803d;border-color:#16a34a;" title="この基板のエコリユース費用（解体費・ICT検査費・FCT検査費）を追加" onclick="asmOpenEdit(null,{frame:'${_esc(r.frame)}',kind:'${_esc(r.kind)}',item:'解体費'})">♻ 追加</button>`}</div></td></tr>
       <tr class="asm-sale${off}"><td style="background:#fef9c3;font-weight:700;">販売単価</td>${r.sale.map((v, i) => saleCell(i)).join('')}</tr>`;
+    const nx = rows[ri + 1];
+    if (!nx || nx.frame !== r.frame || nx.kind !== r.kind) html += sumRow(r.frame, r.kind);
   });
   el.innerHTML = html + '</tbody></table></div>';
 }
 
 // ── 追加・編集 ──
-function asmOpenEdit(id) {
+function asmOpenEdit(id, preset) {
   const r = id ? ASM.rows.find(x => x.id === id) : null;
+  const pr = preset || {};
   if (id && !r) return;
   const B = ASM.bands.length ? ASM.bands : ['見本機', '1～1,000', '1,001～2,500', '2,501～3,500', '3,501～5,000', '5,001～10,000', '10,001～', '中古基板使用'];
   ASM.edit = { id, orig: r ? { cost: r.cost.slice(), sale: r.sale.slice() } : null };
   const inp = (pfx, i, v) => `<input id="asm-${pfx}-${i}" value="${_esc(v === '' || v == null ? '' : v)}" placeholder="${i === 0 ? '-' : ''}" oninput="asmEditUpdate()">`;
   const frames = [...new Set(ASM.rows.map(x => x.frame))];
-  bptModal((r ? '✏️ 組立費を編集 — ' + r.frame + ' × ' + r.kind : '＋ 組立費を追加'), `
+  const item0 = r ? (r.item || '組立費') : (pr.item || '組立費');
+  bptModal((r ? '✏️ 編集 — ' + r.frame + ' × ' + r.kind + '（' + item0 + '）' : (pr.item && pr.item !== '組立費' ? '♻ エコリユース費用を追加' : '＋ 組立費を追加')), `
     <datalist id="asm-dl-frames">${frames.map(f => `<option value="${_esc(f)}">`).join('')}</datalist>
     <div class="bpt-grid">
-      <div class="bpt-f"><label>枠構成 *（例: PFK25）</label><input id="asm-frame" list="asm-dl-frames" value="${_esc(r ? r.frame : (ASM.frame || ''))}"></div>
-      <div class="bpt-f"><label>基板種別 *（例: 液晶演出(AG6R)）</label><input id="asm-kind" value="${_esc(r ? r.kind : '')}"></div>
+      <div class="bpt-f"><label>枠構成 *（例: PFK25）</label><input id="asm-frame" list="asm-dl-frames" value="${_esc(r ? r.frame : (pr.frame || ASM.frame || ''))}"></div>
+      <div class="bpt-f"><label>基板種別 *（例: 液晶演出(AG6R)）</label><input id="asm-kind" value="${_esc(r ? r.kind : (pr.kind || ''))}"></div>
+      <div class="bpt-f full"><label>費目 *（解体費・ICT検査費・FCT検査費 は エコリユースの基板で発生する費用）</label><select id="asm-item">${ASM_ITEMS.map(x => `<option${x === item0 ? ' selected' : ''}>${x}</option>`).join('')}</select></div>
     </div>
     <div class="bpt-sec">単価（円）　数値・「-」（対象外）・空欄（未設定）。全数量帯で一律の単価は、すべての数量帯に同じ値を入れてください</div>
     <div class="asm-bands">
@@ -190,7 +213,7 @@ async function asmSave() {
   const big = files.find(x => x.file.size > 15 * 1024 * 1024);
   if (big) { showToast(big.file.name + ' は15MBを超えています', true); return; }
   const btn = document.getElementById('asm-save-btn'); btn.disabled = true; btn.textContent = '保存中…';
-  _bptApi('asmSave', { id: E.id, frame, kind, cost: v.cost, sale: v.sale, quoteNo: document.getElementById('asm-quote').value.trim(),
+  _bptApi('asmSave', { id: E.id, frame, kind, item: document.getElementById('asm-item').value, cost: v.cost, sale: v.sale, quoteNo: document.getElementById('asm-quote').value.trim(),
     note: document.getElementById('asm-note').value.trim(), status: document.getElementById('asm-status').value, reason: reason.trim(), date: date.replace(/-/g, '/') }, async res => {
     let failed = 0;
     for (const x of files) {
@@ -207,7 +230,7 @@ async function asmSave() {
 // ── 履歴 ──
 function asmOpenHistory(id) {
   const r = ASM.rows.find(x => x.id === id); if (!r) return;
-  bptModal('📜 変更履歴 — ' + r.frame + ' × ' + r.kind, '<div class="loading"><div class="spinner"></div></div>', 860);
+  bptModal('📜 変更履歴 — ' + r.frame + ' × ' + r.kind + (_asmIsEco(r) ? '（' + r.item + '）' : ''), '<div class="loading"><div class="spinner"></div></div>', 860);
   _bptApi('asmHistory', { id }, res => {
     bptSetBody(!res.rows.length ? '<div class="loading">変更履歴はまだありません</div>' :
       `<table class="bpt-h"><thead><tr><th>適用日</th><th>項目</th><th>変更前</th><th>変更後</th><th>差額</th><th>理由</th><th>入力者</th><th>登録日時</th></tr></thead><tbody>` +
@@ -220,7 +243,7 @@ function asmOpenHistory(id) {
 function asmOpenDocs(id) {
   const r = ASM.rows.find(x => x.id === id); if (!r) return;
   ASM.docsId = id;
-  bptModal('📎 添付資料 — ' + r.frame + ' × ' + r.kind, '<div class="loading"><div class="spinner"></div></div>', 900);
+  bptModal('📎 添付資料 — ' + r.frame + ' × ' + r.kind + (_asmIsEco(r) ? '（' + r.item + '）' : ''), '<div class="loading"><div class="spinner"></div></div>', 900);
   asmDocsReload();
 }
 function asmDocsReload() {
@@ -268,9 +291,9 @@ function asmCsv() {
   const B = ASM.bands;
   const rows = [];
   _asmFiltered().forEach(r => {
-    rows.push([r.frame, r.kind, '原価'].concat(r.cost, [r.quoteNo, r.note, r.status]));
-    rows.push([r.frame, r.kind, '販売単価'].concat(r.sale, [r.quoteNo, r.note, r.status]));
+    rows.push([r.frame, r.kind, r.item || '組立費', '原価'].concat(r.cost, [r.quoteNo, r.note, r.status]));
+    rows.push([r.frame, r.kind, r.item || '組立費', '販売単価'].concat(r.sale, [r.quoteNo, r.note, r.status]));
   });
-  _downloadCsv('組立費マスタ_' + _today() + '.csv', ['枠構成', '基板種別', '区分'].concat(B, ['見積No', '備考', '状態']), rows);
+  _downloadCsv('組立費マスタ_' + _today() + '.csv', ['枠構成', '基板種別', '費目', '区分'].concat(B, ['見積No', '備考', '状態']), rows);
 }
 </script>

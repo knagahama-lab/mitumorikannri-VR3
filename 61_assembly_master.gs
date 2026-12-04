@@ -3,7 +3,8 @@
 // 組立費マスタ（枠構成 × 基板種別 ごとの 原価・公表単価）
 //
 //   価格表 → 基板価格表 の頭文字の選択に「組立費」を追加し、そこから開く。
-//   1行 = 枠構成（PFK25 など）× 基板種別（主基板・液晶演出(AG5) など）
+//   1行 = 枠構成（PFK25 など）× 基板種別（主基板・液晶演出(AG5) など）× 費目
+//     費目：組立費（通常）／エコリユースの基板で発生する 解体費・ICT検査費・FCT検査費
 //   単価の列 = 見本機／数量帯6区分（1～1,000 … 10,001～）／中古基板使用 を、原価と公表単価のそれぞれに持つ
 //     値は 数値・「-」（対象外）・空欄（未設定）
 //   ・金額を変えるときは変更理由が必須（シート「組立費マスタ_履歴」に残す）
@@ -21,14 +22,15 @@ var AM_FOLDER_NAME = '組立費マスタ_添付';
 var AM_PROP_FOLDER_ID = 'AM_DOC_FOLDER_ID';
 var AM_BANDS = ['見本機', '1～1,000', '1,001～2,500', '2,501～3,500', '3,501～5,000', '5,001～10,000', '10,001～', '中古基板使用'];
 var AM_DOC_KINDS = ['提出見積書', 'コスト査定表', '仕入見積書'];
+var AM_ITEMS = ['組立費', '解体費', 'ICT検査費', 'FCT検査費'];   // 解体費・ICT検査費・FCT検査費 = エコリユース（中古基板の再利用）
 var AM_HEADERS = (function () {
   var h = ['ID', '枠構成', '基板種別'];
   AM_BANDS.forEach(function (b) { h.push('原価_' + b); });
   AM_BANDS.forEach(function (b) { h.push('販売単価_' + b); });
-  return h.concat(['見積No', '備考', '状態', '登録日時', '更新日時', '更新者'], AM_DOC_KINDS.map(function (k) { return k + '（最新）'; }));
+  return h.concat(['見積No', '備考', '状態', '登録日時', '更新日時', '更新者'], AM_DOC_KINDS.map(function (k) { return k + '（最新）'; }), ['費目']);
 })();
-var AM_C = { ID: 1, FRAME: 2, KIND: 3, COST: 4, SALE: 12, QUOTE: 20, NOTE: 21, STATUS: 22, CREATED: 23, UPDATED: 24, UPDATER: 25, DOC: 26 };
-var AM_NCOLS = AM_HEADERS.length;   // 28
+var AM_C = { ID: 1, FRAME: 2, KIND: 3, COST: 4, SALE: 12, QUOTE: 20, NOTE: 21, STATUS: 22, CREATED: 23, UPDATED: 24, UPDATER: 25, DOC: 26, ITEM: 29 };   // 費目は後から足した列（末尾）
+var AM_NCOLS = AM_HEADERS.length;   // 29
 var AM_HIST_HEADERS = ['日時', '行ID', '枠構成', '基板種別', '項目', '変更前', '変更後', '差額', '適用日', '理由', '入力者'];
 var AM_DOC_HEADERS = ['書類ID', '行ID', '枠構成', '基板種別', '区分', 'ファイル名', 'URL', 'メモ', '登録者', '登録日時', 'ロット数'];   // ロット数：空欄＝全体、複数は「、」区切り
 
@@ -91,6 +93,7 @@ function _amRowObj(r, rowNum) {
     sale: r.slice(AM_C.SALE - 1, AM_C.SALE - 1 + AM_BANDS.length).map(function (v) { var x = _amVal(v); return x === null ? String(v) : x; }),
     quoteNo: String(r[AM_C.QUOTE - 1] || ''), note: String(r[AM_C.NOTE - 1] || ''), status: String(r[AM_C.STATUS - 1] || '現行'),
     updatedAt: String(r[AM_C.UPDATED - 1] || ''), updater: String(r[AM_C.UPDATER - 1] || ''),
+    item: String(r[AM_C.ITEM - 1] || '') || '組立費',
   };
 }
 
@@ -143,8 +146,9 @@ function apiAsmSave(p) {
   var lock = LockService.getScriptLock();
   try {
     p = p || {};
-    var frame = String(p.frame || '').trim(), kind = String(p.kind || '').trim();
+    var frame = String(p.frame || '').trim(), kind = String(p.kind || '').trim(), item = String(p.item || '組立費');
     if (!frame || !kind) return { success: false, error: '枠構成と基板種別を入力してください' };
+    if (AM_ITEMS.indexOf(item) < 0) return { success: false, error: '費目を選んでください' };
     var cost = [], sale = [];
     for (var i = 0; i < AM_BANDS.length; i++) {
       var c = _amVal((p.cost || [])[i]), s = _amVal((p.sale || [])[i]);
@@ -156,11 +160,12 @@ function apiAsmSave(p) {
     var sh = _amSheets(), last = sh.main.getLastRow();
     var data = last > 1 ? sh.main.getRange(2, 1, last - 1, AM_NCOLS).getValues() : [];
     var now = nowJST(), user = _bpUser();
-    var key = function (f, k) { return _bpNormName(f) + '|' + _bpNormName(k); };
+    var key = function (f, k, it) { return _bpNormName(f) + '|' + _bpNormName(k) + '|' + (String(it || '') || '組立費'); };
     var idx = -1;
     data.forEach(function (r, j) { if (p.id && String(r[0]) === String(p.id)) idx = j; });
-    var dup = data.some(function (r, j) { return j !== idx && r[0] && key(r[1], r[2]) === key(frame, kind); });
-    if (dup) return { success: false, error: frame + ' × ' + kind + ' はすでに登録されています' };
+    var dup = data.some(function (r, j) { return j !== idx && r[0] && key(r[1], r[2], r[AM_C.ITEM - 1]) === key(frame, kind, item); });
+    if (dup) return { success: false, error: frame + ' × ' + kind + ' の ' + item + ' はすでに登録されています' };
+    var kindLabel = item === '組立費' ? kind : kind + '／' + item;   // 履歴・添付に書く名前
 
     if (idx < 0) {
       if (p.id) return { success: false, error: '対象の行が見つかりません（再読み込みしてください）' };
@@ -168,6 +173,7 @@ function apiAsmSave(p) {
       var id = Utilities.formatString('AM-%03d', (nums.length ? Math.max.apply(null, nums) : 0) + 1);
       var nr = [id, frame, kind].concat(cost, sale, [String(p.quoteNo || ''), String(p.note || ''), String(p.status || '現行'), now, now, user]);
       while (nr.length < AM_NCOLS) nr.push('');
+      nr[AM_C.ITEM - 1] = item;
       sh.main.getRange(sh.main.getLastRow() + 1, 1, 1, AM_NCOLS).setValues([nr]);
       return { success: true, id: id, created: true };
     }
@@ -177,7 +183,7 @@ function apiAsmSave(p) {
     var check = function (label, before, after) {
       var b = _amVal(before); if (b === null) b = String(before);
       if (String(b) === String(after)) return;
-      hist.push([now, cur[0], frame, kind, label, _amFmt(b), _amFmt(after),
+      hist.push([now, cur[0], frame, kindLabel, label, _amFmt(b), _amFmt(after),
         (typeof b === 'number' && typeof after === 'number') ? Math.round((after - b) * 100) / 100 : '', date, reason, user]);
     };
     for (var k = 0; k < AM_BANDS.length; k++) {
@@ -185,12 +191,15 @@ function apiAsmSave(p) {
       check('販売単価_' + AM_BANDS[k], cur[AM_C.SALE - 1 + k], sale[k]);
     }
     if (hist.length && (!reason || !date)) return { success: false, error: '金額を変更するので「変更理由」と「適用日」を入力してください（履歴に残ります）' };
-    if (String(cur[1]) !== frame) hist.push([now, cur[0], frame, kind, '枠構成', String(cur[1]), frame, '', date, reason, user]);
-    if (String(cur[2]) !== kind) hist.push([now, cur[0], frame, kind, '基板種別', String(cur[2]), kind, '', date, reason, user]);
+    if (String(cur[1]) !== frame) hist.push([now, cur[0], frame, kindLabel, '枠構成', String(cur[1]), frame, '', date, reason, user]);
+    if (String(cur[2]) !== kind) hist.push([now, cur[0], frame, kindLabel, '基板種別', String(cur[2]), kind, '', date, reason, user]);
+    var curItem = String(cur[AM_C.ITEM - 1] || '') || '組立費';
+    if (curItem !== item) hist.push([now, cur[0], frame, kindLabel, '費目', curItem, item, '', date, reason, user]);
     var upd = [frame, kind].concat(cost, sale, [String(p.quoteNo || ''), String(p.note || ''), String(p.status || '現行')]);
     var rowNum = idx + 2;
     sh.main.getRange(rowNum, 2, 1, upd.length).setValues([upd]);
     sh.main.getRange(rowNum, AM_C.UPDATED, 1, 2).setValues([[now, user]]);
+    sh.main.getRange(rowNum, AM_C.ITEM).setValue(item);
     if (hist.length) sh.hist.getRange(sh.hist.getLastRow() + 1, 1, hist.length, AM_HIST_HEADERS.length).setValues(hist);
     return { success: true, id: String(cur[0]), historyAdded: hist.length };
   } catch (e) {
@@ -243,7 +252,8 @@ function apiAsmDocUpload(p) {
     if (!p.base64Data || !p.fileName) return { success: false, error: 'ファイルデータが不足しています' };
     if (AM_DOC_KINDS.indexOf(p.kind) < 0) return { success: false, error: '区分を選んでください' };
     var sh = _amSheets(), last = sh.main.getLastRow();
-    var row = (last > 1 ? sh.main.getRange(2, 1, last - 1, 3).getValues() : []).filter(function (r) { return String(r[0]) === String(p.id); })[0];
+    var row = (last > 1 ? sh.main.getRange(2, 1, last - 1, AM_NCOLS).getValues() : []).filter(function (r) { return String(r[0]) === String(p.id); })[0];
+    if (row && row[AM_C.ITEM - 1] && row[AM_C.ITEM - 1] !== '組立費') row = [row[0], row[1], row[2] + '／' + row[AM_C.ITEM - 1]];
     if (!row) return { success: false, error: '対象の行が見つかりません' };
     var safe = function (s) { return String(s).replace(/[\/\\:*?"<>|]/g, '_'); };
     var stamp = Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyyMMdd');
