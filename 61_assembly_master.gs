@@ -8,6 +8,7 @@
 //     値は 数値・「-」（対象外）・空欄（未設定）
 //   ・金額を変えるときは変更理由が必須（シート「組立費マスタ_履歴」に残す）
 //   ・提出見積書・コスト査定表・仕入見積書を添付できる（Drive に保存。版は残す）
+//     ロット数（見本機・数量帯・中古基板使用）ごとに添付できる。1つのファイルを複数のロット数に付けてもよい
 //     最新の添付のリンクは「組立費マスタ」シートの右端の列にも出す
 //   ・初期データは「組立費_単価表_整形版.xlsx」（2026/11）の内容
 //   シート: 組立費マスタ / 組立費マスタ_履歴 / 組立費マスタ_添付
@@ -23,13 +24,13 @@ var AM_DOC_KINDS = ['提出見積書', 'コスト査定表', '仕入見積書'];
 var AM_HEADERS = (function () {
   var h = ['ID', '枠構成', '基板種別'];
   AM_BANDS.forEach(function (b) { h.push('原価_' + b); });
-  AM_BANDS.forEach(function (b) { h.push('公表単価_' + b); });
+  AM_BANDS.forEach(function (b) { h.push('販売単価_' + b); });
   return h.concat(['見積No', '備考', '状態', '登録日時', '更新日時', '更新者'], AM_DOC_KINDS.map(function (k) { return k + '（最新）'; }));
 })();
 var AM_C = { ID: 1, FRAME: 2, KIND: 3, COST: 4, SALE: 12, QUOTE: 20, NOTE: 21, STATUS: 22, CREATED: 23, UPDATED: 24, UPDATER: 25, DOC: 26 };
 var AM_NCOLS = AM_HEADERS.length;   // 28
 var AM_HIST_HEADERS = ['日時', '行ID', '枠構成', '基板種別', '項目', '変更前', '変更後', '差額', '適用日', '理由', '入力者'];
-var AM_DOC_HEADERS = ['書類ID', '行ID', '枠構成', '基板種別', '区分', 'ファイル名', 'URL', 'メモ', '登録者', '登録日時'];
+var AM_DOC_HEADERS = ['書類ID', '行ID', '枠構成', '基板種別', '区分', 'ファイル名', 'URL', 'メモ', '登録者', '登録日時', 'ロット数'];   // ロット数：空欄＝全体、複数は「、」区切り
 
 // 初期データ（組立費_単価表_整形版.xlsx。結合セル＝全数量帯で一律の単価は各数量帯に展開済み）
 var AM_SEED = [{"frame":"PFK20","kind":"主基板","cost":["-",354.48,354.48,354.48,354.48,354.48,354.48,""],"sale":["","","","","","","",""],"note":""},{"frame":"PFK20","kind":"液晶演出(AG5)","cost":[650.11,445.97,445.97,445.97,445.97,445.97,445.97,""],"sale":["","","","","","","",""],"note":""},{"frame":"PFK20","kind":"枠制御","cost":["","","","","","","",""],"sale":["","","","","","","",""],"note":""},{"frame":"PFK25","kind":"主基板","cost":["-",354.48,354.48,354.48,354.48,354.48,354.48,""],"sale":["",562,562,562,562,562,562,612],"note":""},{"frame":"PFK25","kind":"液晶演出(AG5)","cost":[650.11,445.97,445.97,445.97,445.97,445.97,445.97,1188],"sale":[1188,1118,1118,1118,1118,1118,1118,1488],"note":""},{"frame":"PFK25","kind":"液晶演出(AG6R)","cost":["","","","","","","",""],"sale":[2275,"","","","","","",1567],"note":""},{"frame":"PFK25","kind":"枠制御(ケース含む)","cost":[1568.81,958.86,958.86,958.86,958.86,958.86,958.86,""],"sale":["","","","","","","",""],"note":""},{"frame":"PFK30","kind":"主基板","cost":["-",459.7,416.3,389.59,362.9,297.81,286.96,""],"sale":["",482,482,482,482,482,482,""],"note":""},{"frame":"PFK30","kind":"液晶演出(AG5)","cost":[1241.41,827.6,739.88,696.04,652.17,520.6,498.67,""],"sale":["","","","","","","",""],"note":""},{"frame":"PFK30","kind":"液晶演出(AG6R)　クランプあり／ハーネスなし","cost":["",780.41,708.66,672.79,"",529.24,511.31,""],"sale":["",1924,1924,1924,1924,1924,1924,""],"note":""},{"frame":"PFK30","kind":"液晶演出(AG6R)　クランプなし／ハーネスあり","cost":[975.26,672.4,609.85,573.56,537.27,443.43,427.77,""],"sale":["",1602,1602,1602,1602,1602,1602,""],"note":""},{"frame":"PFK30","kind":"枠制御","cost":[2355.98,1570.64,1474.29,1426.15,1377.98,1233.46,1209.38,""],"sale":["",1643,1643,1643,1643,1643,1643,""],"note":""},{"frame":"SFK15","kind":"主基板","cost":["-",473.94,473.94,473.94,473.94,473.94,473.94,708],"sale":["",708,708,708,708,708,708,""],"note":""},{"frame":"SFK15","kind":"液晶演出(AG5)","cost":[620,425.96,425.96,425.96,425.96,425.96,425.96,""],"sale":["","","","","","","",1244],"note":""},{"frame":"SFK15","kind":"メダル数制御","cost":["-",490.11,490.11,490.11,490.11,490.11,490.11,""],"sale":["",740,740,740,740,740,740,790],"note":""},{"frame":"SFK18","kind":"主基板","cost":["","","","","","","",""],"sale":["",708,708,708,708,708,708,""],"note":"eDとしては、台数別見積りをしたい"},{"frame":"SFK18","kind":"液晶演出(AG5)","cost":["","","","","","","",1244],"sale":["",1244,1244,1244,1244,1244,1244,""],"note":"eDとしては、台数別見積りをしたい"},{"frame":"SFK18","kind":"メダル数制御","cost":[1634.9,1089.93,983.48,930.26,877.03,717.33,690.7,""],"sale":["",740,740,740,740,740,740,790],"note":""}];
@@ -42,7 +43,7 @@ function _amSheets() {
     created = true;
   }
   if (main.getMaxColumns() < AM_NCOLS) main.insertColumnsAfter(main.getMaxColumns(), AM_NCOLS - main.getMaxColumns());
-  if (String(main.getRange(1, 1).getValue()) !== 'ID' || String(main.getRange(1, AM_NCOLS).getValue()) !== AM_HEADERS[AM_NCOLS - 1]) {
+  if (main.getRange(1, 1, 1, AM_NCOLS).getValues()[0].join('\t') !== AM_HEADERS.join('\t')) {
     main.getRange(1, 1, 1, AM_NCOLS).setValues([AM_HEADERS]).setFontWeight('bold').setBackground('#E3F2FD').setWrap(true);
     main.getRange(1, AM_C.SALE, 1, AM_BANDS.length).setBackground('#FEF08A');
     main.getRange(1, AM_C.DOC, 1, AM_DOC_KINDS.length).setBackground('#E8F5E9');
@@ -53,6 +54,10 @@ function _amSheets() {
   if (!hist) { hist = ss.insertSheet(AM_HIST_SHEET); hist.getRange(1, 1, 1, AM_HIST_HEADERS.length).setValues([AM_HIST_HEADERS]).setFontWeight('bold').setBackground('#FFF3E0'); hist.setFrozenRows(1); hist.getRange(2, 1, hist.getMaxRows() - 1, 1).setNumberFormat('@'); hist.getRange(2, 9, hist.getMaxRows() - 1, 1).setNumberFormat('@'); }
   var doc = ss.getSheetByName(AM_DOC_SHEET);
   if (!doc) { doc = ss.insertSheet(AM_DOC_SHEET); doc.getRange(1, 1, 1, AM_DOC_HEADERS.length).setValues([AM_DOC_HEADERS]).setFontWeight('bold').setBackground('#E8F5E9'); doc.setFrozenRows(1); doc.getRange(2, 10, doc.getMaxRows() - 1, 1).setNumberFormat('@'); }
+  if (String(doc.getRange(1, AM_DOC_HEADERS.length).getValue()) !== AM_DOC_HEADERS[AM_DOC_HEADERS.length - 1]) {
+    if (doc.getMaxColumns() < AM_DOC_HEADERS.length) doc.insertColumnsAfter(doc.getMaxColumns(), AM_DOC_HEADERS.length - doc.getMaxColumns());
+    doc.getRange(1, 1, 1, AM_DOC_HEADERS.length).setValues([AM_DOC_HEADERS]).setFontWeight('bold').setBackground('#E8F5E9');
+  }
   if (created) _amSeed(main);
   return { main: main, hist: hist, doc: doc };
 }
@@ -89,18 +94,23 @@ function _amRowObj(r, rowNum) {
   };
 }
 
+/** 添付の「ロット数」欄 → ロット数の配列（空欄＝全体なので []） */
+function _amBandsOf(v) {
+  return String(v || '').split(/[、,]/).map(function (x) { return x.trim(); }).filter(function (x) { return AM_BANDS.indexOf(x) >= 0; });
+}
+
 /** API：一覧（添付の最新・件数つき） */
 function apiAsmList() {
   try {
     var sh = _amSheets(), last = sh.main.getLastRow();
     var data = last > 1 ? sh.main.getRange(2, 1, last - 1, AM_NCOLS).getValues() : [];
-    var docs = {};
+    var docs = {}, bandDocs = {};
+    var put = function (m, k, d) { var cur = m[k] || { count: 0 }; cur.count++; cur.url = String(d[6]); cur.name = String(d[5]); cur.date = String(d[9] || ''); m[k] = cur; };
     var dl = sh.doc.getLastRow();
     if (dl > 1) sh.doc.getRange(2, 1, dl - 1, AM_DOC_HEADERS.length).getValues().forEach(function (d) {
       if (!d[0]) return;
-      var k = d[1] + '|' + d[4], cur = docs[k] || { count: 0 };
-      cur.count++; cur.url = String(d[6]); cur.name = String(d[5]); cur.date = String(d[9] || '');
-      docs[k] = cur;
+      put(docs, d[1] + '|' + d[4], d);
+      _amBandsOf(d[10]).forEach(function (b) { put(bandDocs, d[1] + '|' + d[4] + '|' + b, d); });
     });
     var hc = {};
     var hl = sh.hist.getLastRow();
@@ -109,7 +119,11 @@ function apiAsmList() {
     data.forEach(function (r, i) {
       if (!r[0]) return;
       var o = _amRowObj(r, i + 2);
-      o.docs = {}; AM_DOC_KINDS.forEach(function (k) { o.docs[k] = docs[o.id + '|' + k] || null; });
+      o.docs = {}; o.bandDocs = {};
+      AM_DOC_KINDS.forEach(function (k) {
+        o.docs[k] = docs[o.id + '|' + k] || null;
+        o.bandDocs[k] = AM_BANDS.map(function (b) { return bandDocs[o.id + '|' + k + '|' + b] || null; });
+      });
       o.histCount = hc[o.id] || 0;
       rows.push(o);
     });
@@ -135,7 +149,7 @@ function apiAsmSave(p) {
     for (var i = 0; i < AM_BANDS.length; i++) {
       var c = _amVal((p.cost || [])[i]), s = _amVal((p.sale || [])[i]);
       if (c === null) return { success: false, error: '原価（' + AM_BANDS[i] + '）は数値か「-」で入力してください' };
-      if (s === null) return { success: false, error: '公表単価（' + AM_BANDS[i] + '）は数値か「-」で入力してください' };
+      if (s === null) return { success: false, error: '販売単価（' + AM_BANDS[i] + '）は数値か「-」で入力してください' };
       cost.push(c); sale.push(s);
     }
     if (!lock.tryLock(20000)) return { success: false, error: 'ほかの処理が実行中です。少し待ってからもう一度お試しください' };
@@ -168,7 +182,7 @@ function apiAsmSave(p) {
     };
     for (var k = 0; k < AM_BANDS.length; k++) {
       check('原価_' + AM_BANDS[k], cur[AM_C.COST - 1 + k], cost[k]);
-      check('公表単価_' + AM_BANDS[k], cur[AM_C.SALE - 1 + k], sale[k]);
+      check('販売単価_' + AM_BANDS[k], cur[AM_C.SALE - 1 + k], sale[k]);
     }
     if (hist.length && (!reason || !date)) return { success: false, error: '金額を変更するので「変更理由」と「適用日」を入力してください（履歴に残ります）' };
     if (String(cur[1]) !== frame) hist.push([now, cur[0], frame, kind, '枠構成', String(cur[1]), frame, '', date, reason, user]);
@@ -235,8 +249,9 @@ function apiAsmDocUpload(p) {
     var stamp = Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyyMMdd');
     var blob = Utilities.newBlob(Utilities.base64Decode(p.base64Data), p.mimeType || 'application/octet-stream',
       safe(row[1] + '_' + row[2]) + '_' + p.kind + '_' + stamp + '_' + safe(p.fileName));
+    var bands = (p.bands || []).filter(function (b) { return AM_BANDS.indexOf(b) >= 0; });
     var file = _amDocFolder().createFile(blob);
-    sh.doc.appendRow([_bpId('AD'), String(p.id), row[1], row[2], p.kind, String(p.fileName), file.getUrl(), String(p.memo || ''), _bpUser(), nowJST()]);
+    sh.doc.appendRow([_bpId('AD'), String(p.id), row[1], row[2], p.kind, String(p.fileName), file.getUrl(), String(p.memo || ''), _bpUser(), nowJST(), bands.join('、')]);
     _amWriteDocLinks(sh, p.id);
     return { success: true, url: file.getUrl() };
   } catch (e) {
@@ -250,7 +265,7 @@ function apiAsmDocList(p) {
     var sh = _amSheets(), last = sh.doc.getLastRow(), id = String((p || {}).id || '');
     var rows = last > 1 ? sh.doc.getRange(2, 1, last - 1, AM_DOC_HEADERS.length).getValues() : [];
     var out = rows.filter(function (d) { return d[0] && String(d[1]) === id; }).map(function (d) {
-      return { docId: String(d[0]), kind: String(d[4]), fileName: String(d[5]), url: String(d[6]), memo: String(d[7] || ''), user: String(d[8] || ''), at: String(d[9] || '') };
+      return { docId: String(d[0]), kind: String(d[4]), fileName: String(d[5]), url: String(d[6]), memo: String(d[7] || ''), user: String(d[8] || ''), at: String(d[9] || ''), bands: _amBandsOf(d[10]) };
     });
     out.reverse();
     return { success: true, rows: out };
