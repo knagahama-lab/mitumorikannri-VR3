@@ -7,7 +7,7 @@
 <script>
 // ★ スクリプト読込エラーの見える化：構文エラーでスクリプトが丸ごと無効になった場合に画面上部へ表示
 //   （ボタンが「反応しない」原因をコンソールを開かずに特定するため）
-window.__APP_BUILD__ = '2026-12-02a';
+window.__APP_BUILD__ = '2026-12-04a';
 console.log('%c[見積・注文管理] build ' + window.__APP_BUILD__, 'color:#2563eb;font-weight:bold');
 window.addEventListener('error', function (e) {
   var msg = String(e.message || '');
@@ -1539,6 +1539,7 @@ tr:hover td{background:#f8fafc;}
 <?!= include("cost_assessment_js") ?>
 <?!= include("board_price_js") ?>
 <?!= include("model_board_set_js") ?>
+<?!= include("asm_master_js") ?>
 <?!= include("quote_partcodes_js") ?>
 <?!= include("partcode_capture_js") ?>
 <?!= include("notify_archive_js") ?>

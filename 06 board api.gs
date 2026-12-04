@@ -339,6 +339,12 @@ function handleApiRequest(action, payload) {
       case 'boardPriceDocDelete':     return apiBoardPriceDocDelete(payload);
       case 'boardPriceSetting':       return apiBoardPriceSetting(payload);
       case 'boardPriceSyncMaster':    return apiBoardPriceSyncMasterAll();
+      case 'asmList':                 return apiAsmList();
+      case 'asmSave':                 return apiAsmSave(payload);
+      case 'asmHistory':              return apiAsmHistory(payload);
+      case 'asmDocUpload':            return apiAsmDocUpload(payload);
+      case 'asmDocList':              return apiAsmDocList(payload);
+      case 'asmDocDelete':            return apiAsmDocDelete(payload);
       case 'boardPriceSetupTrigger':  return setupBoardPriceTrigger();
       // ★ 機種の基板構成と価格の自動合計（47_model_board_set.gs）
       case 'modelBoardSetGet':        return apiModelBoardSetGet(payload);

@@ -148,6 +148,25 @@ function _bptReadFile(file) {
   });
 }
 function _bptField(key) { return BPT_FIELDS.find(f => f.key === key); }
+// 添付の区分（サーバーの BP_DOC_KINDS と同じ順）
+const BPT_DOC_KINDS = [
+  { k: '実装費',        label: '仕入見積書（実装費）',          short: '仕入・実装費', group: '仕入見積書' },
+  { k: 'PCB',           label: '仕入見積書（PCB）',             short: '仕入・PCB',    group: '仕入見積書' },
+  { k: '提出見積_仕掛', label: 'サン電子提出見積書（仕掛）',    short: '提出・仕掛',   group: 'サン電子提出見積書' },
+  { k: '提出見積_PCB',  label: 'サン電子提出見積書（PCB）',     short: '提出・PCB',    group: 'サン電子提出見積書' },
+  { k: 'コスト査定表',  label: 'コスト査定表（Excel）',         short: 'コスト査定表', group: 'コスト査定表' },
+];
+const BPT_DOC_ACCEPT = '.pdf,.png,.jpg,.jpeg,.xlsx,.xls,.xlsm,.csv';
+const _bptDocLabel = k => (BPT_DOC_KINDS.find(x => x.k === k) || { label: k }).label;
+/** 一覧の「添付資料」列：区分ごとの最新へのリンク */
+function _bptDocsCell(r) {
+  const d = r.docs || { '実装費': r.docMount, 'PCB': r.docPcb };
+  const items = BPT_DOC_KINDS.filter(x => d[x.k]).map(x => {
+    const o = d[x.k];
+    return `<div style="white-space:nowrap;"><a href="${_esc(o.url)}" target="_blank" title="${_esc(x.label)}：${_esc(o.name)}（${_esc(o.date)}）">📎 ${_esc(x.short)}</a>${o.count > 1 ? ` <span class="pt-muted">(${o.count}版)</span>` : ''}</div>`;
+  });
+  return items.length ? `<div style="font-size:11.5px;line-height:1.6;">${items.join('')}</div>` : '<span class="pt-muted">—</span>';
+}
 function _bptRow(id) { return BPT.rows.find(r => r.id === id); }
 
 // ── ページ（価格表に差し込むタブ） ──
@@ -182,6 +201,7 @@ function _bptRow(id) { return BPT.rows.find(r => r.id === id); }
       <div id="bpt-info" style="font-size:12px;color:var(--text-sub);margin-bottom:6px;"></div>
       <div id="bpt-table"><div class="loading"><div class="spinner"></div><br>読み込み中...</div></div>`;
     document.getElementById('pl-panel-auto').before(panel);
+    setTimeout(_plHideExtraTabs, 0);   // ほかのタブ（後から差し込まれるものも含む）を隠す
   };
 
   const prevSwitch = _plSwitchPageTab;
@@ -204,6 +224,15 @@ function _bptRow(id) { return BPT.rows.find(r => r.id === id); }
     prevSwitch(tab);
   };
 })();
+
+/** 価格表ページのタブは「価格一覧表」「基板価格表」だけにする（ほかのタブは使わないため隠す） */
+function _plHideExtraTabs() {
+  document.querySelectorAll('[id^="pl-tab-"]').forEach(b => { if (b.id !== 'pl-tab-table' && b.id !== 'pl-tab-bpt') b.style.display = 'none'; });
+  const h = document.querySelector('#pricelist-wrap .page-heading p');
+  if (h) h.textContent = '価格一覧表（見積書から集計した品名ごとの単価）と、基板価格表（基板ごとの実装費・仕掛・PCB・利益）、組立費マスタを管理します。';
+  const cur = typeof _plPageTab !== 'undefined' ? _plPageTab : '';
+  if (cur !== 'table' && cur !== 'bpt') _plSwitchPageTab('table');
+}
 
 function bptLoad() {
   const t = document.getElementById('bpt-table');
@@ -268,7 +297,16 @@ function bptRender() {
   if (pfx) {
     const btn = (p, label) => `<button class="btn btn-sm ${BPT.prefix === p ? 'btn-primary' : 'btn-outline'}" style="padding:3px 10px;" onclick="bptSetPrefix('${p}')">${label}</button>`;
     pfx.innerHTML = '<span style="font-size:12px;color:var(--text-sub);align-self:center;">頭文字：</span>' + btn('', 'すべて ' + BPT.rows.length)
-      + _bptPrefixes().map(x => btn(x.p, x.p + ' ' + x.n)).join('');
+      + _bptPrefixes().map(x => btn(x.p, x.p + ' ' + x.n)).join('')
+      + '<span style="width:10px;"></span>' + btn('ASM', '🛠 組立費');
+  }
+  // 「組立費」を選んだときは組立費マスタを表示（asm_master_js.html）
+  if (BPT.prefix === 'ASM') {
+    const ch = document.getElementById('bpt-chips'); if (ch) ch.innerHTML = '';
+    const inf = document.getElementById('bpt-info'); if (inf) inf.innerHTML = '';
+    const tb = document.getElementById('bpt-table');
+    if (tb && typeof asmRenderInto === 'function') asmRenderInto(tb);
+    return;
   }
   const so = document.getElementById('bpt-sort'); if (so) so.value = BPT.sort;
   const rows = _bptFiltered();
@@ -288,8 +326,8 @@ function bptRender() {
     <tr><th rowspan="2">基板名</th><th colspan="2">実装費</th><th colspan="2">仕掛</th><th rowspan="2">管理費</th><th rowspan="2">利益<br><small>(見積記載)</small></th><th rowspan="2">値引き</th>
         <th rowspan="2" class="pt-cur">合計金額<br><small>(自動)</small></th><th rowspan="2" class="pt-cur">実利益<br><small>(自動)</small></th><th rowspan="2">実利益率</th><th rowspan="2">逆ざやライン<br><small>（原価がここまで上がると利益0）</small></th>
         <th colspan="6" style="background:#ecfeff;">PCB</th>
-        <th colspan="2">仕入見積書</th><th rowspan="2">最終改定</th><th rowspan="2">操作</th></tr>
-    <tr><th>売値</th><th>原価</th><th>単価</th><th>原価</th><th>原価</th><th>売値</th><th>利益<br><small>(見積記載)</small></th><th>値引き</th><th class="pt-cur">売価<br><small>(自動)</small></th><th class="pt-cur">実利益<br><small>(自動)</small></th><th>実装費</th><th>PCB</th></tr></thead><tbody>`;
+        <th rowspan="2">添付資料</th><th rowspan="2">最終改定</th><th rowspan="2">操作</th></tr>
+    <tr><th>売値</th><th>原価</th><th>単価</th><th>原価</th><th>原価</th><th>売値</th><th>利益<br><small>(見積記載)</small></th><th>値引き</th><th class="pt-cur">売価<br><small>(自動)</small></th><th class="pt-cur">実利益<br><small>(自動)</small></th></tr></thead><tbody>`;
   rows.forEach(r => {
     const v = r.values, c = r.calc;
     const profitCls = c.profit === null ? '' : c.inverted ? 'bpt-bad' : '';
@@ -307,7 +345,7 @@ function bptRender() {
       <td class="num">${_bptNum(v.pcbPrice)}</td><td class="num">${_bptNum(v.pcbSale)}</td><td class="num">${_bptNum(v.pcbProfit)}</td><td class="num">${_bptNum(v.pcbDiscount)}</td>
       <td class="num pt-cur">${c.pcbTotal == null ? '' : _bptNum(c.pcbTotal)}</td>
       <td class="num calc ${c.pcbInverted ? 'bpt-bad' : ''}">${c.pcbProfit == null ? '<span class="pt-muted">—</span>' : _bptNum(c.pcbProfit)}${c.pcbInverted ? ' ⚠️' : ''}</td>
-      <td>${_bptDocCell(r.docMount)}</td><td>${_bptDocCell(r.docPcb)}</td>
+      <td>${_bptDocsCell(r)}</td>
       <td style="font-size:11px;">${_esc(r.lastRevision || '—')}</td>
       <td><div class="bpt-ops">
         <button class="btn btn-outline btn-sm" onclick="bptOpenEdit('${_esc(r.id)}')">✏️ 編集</button>
@@ -392,10 +430,9 @@ function bptOpenEdit(id, presetName) {
         <div class="bpt-f full"><label>変更理由 *</label><textarea id="bpt-h-reason" rows="2" placeholder="例: 仕入先からの値上げ依頼（部材高騰）／ 客先との価格交渉で改定"></textarea></div>
       </div>
     </div>
-    <div class="bpt-sec">仕入見積書の添付（任意・版は残ります）</div>
+    <div class="bpt-sec">添付資料（任意・版は残ります。最新のリンクはスプレッドシートの基板価格表にも出ます）</div>
     <div class="bpt-grid">
-      <div class="bpt-f"><label>実装費の仕入見積書</label><input type="file" id="bpt-file-mount" accept=".pdf,.png,.jpg,.jpeg,.xlsx,.xls,.csv"></div>
-      <div class="bpt-f"><label>PCBの仕入見積書</label><input type="file" id="bpt-file-pcb" accept=".pdf,.png,.jpg,.jpeg,.xlsx,.xls,.csv"></div>
+      ${BPT_DOC_KINDS.map((x, i) => `<div class="bpt-f${x.k === 'コスト査定表' ? ' full' : ''}"><label>${_esc(x.label)}</label><input type="file" id="bpt-file-${i}" accept="${BPT_DOC_ACCEPT}"></div>`).join('')}
     </div>
     <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:16px;">
       <button class="btn btn-outline" onclick="bptClose()">キャンセル</button>
@@ -448,8 +485,7 @@ async function bptSave() {
   if (diffs.length && !reason) { showToast('金額を変更するので「変更理由」を入力してください（履歴に残ります）', true); if (reasonEl) reasonEl.focus(); return; }
   if (diffs.length && !date) { showToast('改定日（適用日）を入力してください', true); return; }
 
-  const files = [['実装費', 'bpt-file-mount'], ['PCB', 'bpt-file-pcb']]
-    .map(([kind, id]) => ({ kind, file: (document.getElementById(id).files || [])[0] })).filter(x => x.file);
+  const files = BPT_DOC_KINDS.map((x, i) => ({ kind: x.k, file: ((document.getElementById('bpt-file-' + i) || {}).files || [])[0] })).filter(x => x.file);
   const tooBig = files.find(x => x.file.size > 15 * 1024 * 1024);
   if (tooBig) { showToast(tooBig.file.name + ' は15MBを超えています', true); return; }
 
@@ -602,23 +638,23 @@ function bptHistMemo(id) {
 function bptOpenDocs(id) {
   const row = _bptRow(id); if (!row) return;
   BPT.docs = { boardId: id };
-  bptModal('📎 仕入見積書 — ' + row.name, '<div class="loading"><div class="spinner"></div><br>読み込み中...</div>', 820);
+  bptModal('📎 添付資料 — ' + row.name, '<div class="loading"><div class="spinner"></div><br>読み込み中...</div>', 820);
   bptDocsReload();
 }
 function bptDocsReload() {
   const D = BPT.docs; if (!D) return;
   _bptApi('boardPriceDocList', { boardId: D.boardId }, res => {
-    let html = `<div class="bpt-must" style="margin-bottom:12px;"><h4>＋ 仕入見積書を追加（新しい版を追加しても、古い版は残ります）</h4>
-      <div class="bpt-grid" style="grid-template-columns:140px minmax(0,1fr) minmax(0,1fr);">
-        <div class="bpt-f"><label>区分 *</label><select id="bpt-d-kind"><option>実装費</option><option>PCB</option></select></div>
-        <div class="bpt-f"><label>ファイル *</label><input type="file" id="bpt-d-file" accept=".pdf,.png,.jpg,.jpeg,.xlsx,.xls,.csv"></div>
+    let html = `<div class="bpt-must" style="margin-bottom:12px;"><h4>＋ 添付資料を追加（新しい版を追加しても、古い版は残ります）</h4>
+      <div class="bpt-grid" style="grid-template-columns:220px minmax(0,1fr) minmax(0,1fr);">
+        <div class="bpt-f"><label>区分 *</label><select id="bpt-d-kind">${BPT_DOC_KINDS.map(x => `<option value="${_esc(x.k)}">${_esc(x.label)}</option>`).join('')}</select></div>
+        <div class="bpt-f"><label>ファイル *</label><input type="file" id="bpt-d-file" accept="${BPT_DOC_ACCEPT}"></div>
         <div class="bpt-f"><label>メモ（任意）</label><input type="text" id="bpt-d-memo" placeholder="例: 2026/10 値上げ後の見積"></div>
       </div>
       <div style="display:flex;justify-content:flex-end;margin-top:8px;"><button class="btn btn-primary btn-sm" id="bpt-d-btn" onclick="bptDocUpload()">アップロード</button></div></div>`;
     if (!res.rows.length) html += '<div class="loading">添付はまだありません</div>';
     else {
       html += `<table class="bpt-h"><thead><tr><th>区分</th><th>ファイル</th><th>メモ</th><th>登録者</th><th>登録日時</th><th></th></tr></thead><tbody>` +
-        res.rows.map(d => `<tr><td><span class="bpt-tag ${d.kind === 'PCB' ? 'cost' : 'sale'}">${_esc(d.kind)}</span></td>
+        res.rows.map(d => `<tr><td><span class="bpt-tag ${/PCB/.test(d.kind) ? 'cost' : 'sale'}">${_esc(_bptDocLabel(d.kind))}</span></td>
           <td><a href="${_esc(d.url)}" target="_blank" style="color:#1d4ed8;">📎 ${_esc(d.fileName)}</a></td><td>${_esc(d.memo)}</td>
           <td style="font-size:11px;">${_esc(d.user)}</td><td style="font-size:11px;white-space:nowrap;">${_esc(d.at)}</td>
           <td><button class="btn btn-outline btn-sm" title="一覧から外す（Drive上のファイルは残ります）" onclick="bptDocDelete('${_esc(d.id)}')">リンク削除</button></td></tr>`).join('') + '</tbody></table>';

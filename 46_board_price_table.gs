@@ -14,7 +14,8 @@
 //
 //   ★ 金額を変更する保存は「変更理由（履歴）」が無いと必ず失敗する（サーバー側で強制）。
 //      スプレッドシートを直接書き換えた場合も、編集トリガー(bpOnEdit)が履歴に「直接編集」として残す。
-//   ★ 実装費・PCB の仕入見積書は Drive にアップロードして基板に添付（版を残す）。
+//   ★ 実装費・PCB の仕入見積書、サン電子の提出見積書（仕掛・PCB）、コスト査定表（Excel）は Drive にアップロードして基板に添付（版を残す）。
+//      最新の添付のリンクは基板価格表シートの24〜28列目にも出す。
 //
 //   シート: 基板価格表 / 基板価格_履歴 / 基板価格_仕入見積書
 // ============================================================
@@ -54,7 +55,11 @@ var BP_HIST_KINDS = ['価格改定', '原価更新'];
 var BP_HIST_STATUSES = ['適用済み', '依頼中（未反映）', '見送り'];
 
 var BP_DOC_HEADERS = ['書類ID', '基板ID', '基板名', '区分', 'ファイル名', 'URL', 'メモ', '登録者', '登録日時'];
-var BP_DOC_KINDS = ['実装費', 'PCB'];
+var BP_DOC_KINDS = ['実装費', 'PCB', '提出見積_仕掛', '提出見積_PCB', 'コスト査定表'];   // 実装費・PCB = 仕入見積書 / 提出見積 = サン電子が提出した見積書
+// 基板価格表シートの右端（24列目〜）に、区分ごとの最新の添付のリンクを出す（BP_NCOLS の外なので計算・履歴には関わらない）
+var BP_DOC_LINK_COL = 24;
+var BP_DOC_LINK_HEADERS = ['仕入見積書_実装費（最新）', '仕入見積書_PCB（最新）', 'サン電子提出見積書_仕掛（最新）', 'サン電子提出見積書_PCB（最新）', 'コスト査定表（最新）'];
+var BP_PROP_DOC_LINKS = 'BP_DOC_LINKS_V1';
 
 // ------------------------------------------------------------
 // 純粋関数（計算）
@@ -383,11 +388,17 @@ function apiBoardPriceList() {
         remarks: String(r[BP_COL.REMARKS - 1] || ''),
         createdAt: String(r[BP_COL.CREATED - 1] || ''), updatedAt: String(r[BP_COL.UPDATED - 1] || ''), updater: String(r[BP_COL.UPDATER - 1] || ''),
         docMount: docs[id + '|実装費'] || null, docPcb: docs[id + '|PCB'] || null,
+        docs: BP_DOC_KINDS.reduce(function (o, k) { o[k] = docs[id + '|' + k] || null; return o; }, {}),
         histCount: hs.count, lastRevision: hs.lastDate, pendingRequests: hs.pending,
       };
     });
     rows.sort(function (a, b) { return _bpCompareName(a.name, b.name); });
-    return { success: true, rows: rows, includePcb: includePcb, fields: BP_FIELDS, generatedAt: nowJST() };
+    // 既にある添付のリンクを、基板価格表シートへ1回だけ書き出す
+    try {
+      var props = PropertiesService.getScriptProperties();
+      if (!props.getProperty(BP_PROP_DOC_LINKS)) { _bpWriteDocLinks(sh); props.setProperty(BP_PROP_DOC_LINKS, '1'); }
+    } catch (le) { Logger.log('[BP doc links all] ' + le.message); }
+    return { success: true, rows: rows, includePcb: includePcb, fields: BP_FIELDS, docKinds: BP_DOC_KINDS, generatedAt: nowJST() };
   } catch (e) {
     Logger.log('[apiBoardPriceList] ' + e.message + '\n' + e.stack);
     return { success: false, error: e.message };
@@ -605,11 +616,39 @@ function _bpDocFolder() {
   return folder;
 }
 
+/** =HYPERLINK("url","📎 ファイル名") */
+function _bpLinkFormula(url, name) {
+  if (!/^https?:\/\//.test(String(url || ''))) return '';
+  var q = function (x) { return String(x).replace(/"/g, '""'); };
+  return '=HYPERLINK("' + q(url) + '","📎 ' + q(String(name || 'ファイル').slice(0, 80)) + '")';
+}
+/** 基板価格表シートに添付のリンク列を書く。boardId を省略すると全行 */
+function _bpWriteDocLinks(sh, boardId) {
+  var main = sh.main, last = main.getLastRow();
+  var need = BP_DOC_LINK_COL + BP_DOC_KINDS.length - 1;
+  if (main.getMaxColumns() < need) main.insertColumnsAfter(main.getMaxColumns(), need - main.getMaxColumns());
+  var hdr = main.getRange(1, BP_DOC_LINK_COL, 1, BP_DOC_KINDS.length);
+  if (String(hdr.getValues()[0][BP_DOC_KINDS.length - 1]) !== BP_DOC_LINK_HEADERS[BP_DOC_KINDS.length - 1]) {
+    hdr.setValues([BP_DOC_LINK_HEADERS]).setFontWeight('bold').setBackground('#E8F5E9').setWrap(true);
+  }
+  if (last < 2) return;
+  var latest = {}, dl = sh.doc.getLastRow();
+  if (dl > 1) sh.doc.getRange(2, 1, dl - 1, BP_DOC_HEADERS.length).getValues().forEach(function (d) { if (d[0]) latest[d[1] + '|' + d[3]] = d; });
+  var ids = main.getRange(2, 1, last - 1, 1).getValues().map(function (r) { return String(r[0]); });
+  var cells = function (id) { return BP_DOC_KINDS.map(function (k) { var d = latest[id + '|' + k]; return d ? _bpLinkFormula(String(d[5]), String(d[4])) : ''; }); };
+  if (boardId) {
+    var i = ids.indexOf(String(boardId)); if (i < 0) return;
+    main.getRange(i + 2, BP_DOC_LINK_COL, 1, BP_DOC_KINDS.length).setValues([cells(String(boardId))]);
+  } else {
+    main.getRange(2, BP_DOC_LINK_COL, ids.length, BP_DOC_KINDS.length).setValues(ids.map(function (id) { return id ? cells(id) : BP_DOC_KINDS.map(function () { return ''; }); }));
+  }
+}
+
 function apiBoardPriceDocUpload(payload) {
   try {
     payload = payload || {};
     if (!payload.base64Data || !payload.fileName) return { success: false, error: 'ファイルデータが不足しています' };
-    if (BP_DOC_KINDS.indexOf(payload.kind) < 0) return { success: false, error: '区分（実装費／PCB）を選んでください' };
+    if (BP_DOC_KINDS.indexOf(payload.kind) < 0) return { success: false, error: '区分を選んでください' };
     var sh = _bpInitSheets();
     var rowNum = _bpFindRow(sh.main, payload.boardId);
     if (rowNum < 0) return { success: false, error: '基板が見つかりません' };
@@ -617,12 +656,14 @@ function apiBoardPriceDocUpload(payload) {
 
     var safe = function (s) { return String(s).replace(/[\/\\:*?"<>|]/g, '_'); };
     var stamp = Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyyMMdd');
+    var label = (payload.kind === '実装費' || payload.kind === 'PCB') ? payload.kind + '仕入見積' : payload.kind;
     var blob = Utilities.newBlob(Utilities.base64Decode(payload.base64Data), payload.mimeType || 'application/octet-stream',
-                                 safe(boardName) + '_' + payload.kind + '仕入見積_' + stamp + '_' + safe(payload.fileName));
+                                 safe(boardName) + '_' + label + '_' + stamp + '_' + safe(payload.fileName));
     var file = _bpDocFolder().createFile(blob);
     var id = _bpId('BD');
     sh.doc.appendRow([id, String(payload.boardId), boardName, payload.kind, String(payload.fileName), file.getUrl(),
                       String(payload.memo || ''), _bpUser(), nowJST()]);
+    try { _bpWriteDocLinks(sh, String(payload.boardId)); } catch (le) { Logger.log('[BP doc links] ' + le.message); }
     return { success: true, id: id, url: file.getUrl() };
   } catch (e) {
     Logger.log('[apiBoardPriceDocUpload] ' + e.message);
@@ -655,7 +696,9 @@ function apiBoardPriceDocDelete(payload) {
     var ids = sh.doc.getRange(2, 1, last - 1, 1).getValues().map(function (r) { return String(r[0]); });
     var i = ids.indexOf(String((payload || {}).id || ''));
     if (i < 0) return { success: false, error: '添付が見つかりません' };
+    var boardId = String(sh.doc.getRange(i + 2, 2).getValue());
     sh.doc.deleteRow(i + 2);
+    try { _bpWriteDocLinks(sh, boardId); } catch (le) { Logger.log('[BP doc links] ' + le.message); }
     return { success: true };
   } catch (e) { return { success: false, error: e.message }; }
   finally { try { lock.releaseLock(); } catch (e2) {} }
