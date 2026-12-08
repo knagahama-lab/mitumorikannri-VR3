@@ -225,13 +225,14 @@ function _bptRow(id) { return BPT.rows.find(r => r.id === id); }
   };
 })();
 
-/** 価格表ページのタブは「価格一覧表」「基板価格表」だけにする（ほかのタブは使わないため隠す） */
+/** 価格表ページのタブは「価格一覧表」「基板価格表」「機種別構成」だけにする（ほかのタブは使わないため隠す） */
 function _plHideExtraTabs() {
-  document.querySelectorAll('[id^="pl-tab-"]').forEach(b => { if (b.id !== 'pl-tab-table' && b.id !== 'pl-tab-bpt') b.style.display = 'none'; });
+  const keep = ['pl-tab-table', 'pl-tab-bpt', 'pl-tab-mbs'];
+  document.querySelectorAll('[id^="pl-tab-"]').forEach(b => { b.style.display = keep.includes(b.id) ? '' : 'none'; });
   const h = document.querySelector('#pricelist-wrap .page-heading p');
-  if (h) h.textContent = '価格一覧表（見積書から集計した品名ごとの単価）と、基板価格表（基板ごとの実装費・仕掛・PCB・利益）、組立費マスタを管理します。';
+  if (h) h.textContent = '価格一覧表（見積書から集計した品名ごとの単価）と、基板価格表（基板ごとの実装費・仕掛・PCB・利益）、組立費マスタ、機種ごとの構成（仕掛基板・PCB・組立費）を管理します。';
   const cur = typeof _plPageTab !== 'undefined' ? _plPageTab : '';
-  if (cur !== 'table' && cur !== 'bpt') _plSwitchPageTab('table');
+  if (cur !== 'table' && cur !== 'bpt' && cur !== 'mbs') _plSwitchPageTab('table');
 }
 
 function bptLoad() {

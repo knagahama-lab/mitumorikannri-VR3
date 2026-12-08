@@ -8,6 +8,7 @@
 //   ・基板価格表に未登録の基板名でも構成は保存でき、「未登録」として合計から外れる（後で同名の基板を登録すれば自動で紐づく）。
 //   ・既存の「機種基板構成」シート（主基板/払出基板/D/E/DE）から 構成の候補を取り込める。
 //
+//   ・PCB（同じ基板のPCB売価・PCB原価）と、組立費マスタの組立費（62_model_composition.gs）も機種に紐づけて合計する。
 //   シート: 機種_基板セット
 // ============================================================
 
@@ -52,11 +53,14 @@ function _mbsLineCalc(line, board) {
   if (!(q > 0)) q = 1;
   var out = {
     id: line.id || '', role: line.role, boardId: board ? board.id : '', boardName: board ? board.name : String(line.boardName || ''),
-    qty: q, resolved: !!board, board: null, sale: null, cost: null, profit: null, inverted: false, complete: false,
+    qty: q, resolved: !!board, board: null, sale: null, cost: null, profit: null, inverted: false, complete: false, pcb: null,
   };
   if (!board) return out;
   var c = board.calc;
   out.board = { total: c.total, cost: c.cost, profit: c.profit, inverted: c.inverted };
+  var pc = board.values ? _bpNum(board.values.pcbPrice) : null, ps = c.pcbTotal === undefined ? null : c.pcbTotal;
+  out.pcb = { unitSale: ps, unitCost: pc, sale: ps === null ? null : _bpRound(ps * q, 2), cost: pc === null ? null : _bpRound(pc * q, 2),
+              profit: (ps !== null && pc !== null) ? _bpRound((ps - pc) * q, 2) : null };
   out.sale = c.total === null ? null : _bpRound(c.total * q, 2);
   out.cost = c.cost === null ? null : _bpRound(c.cost * q, 2);
   out.profit = c.profit === null ? null : _bpRound(c.profit * q, 2);
@@ -157,7 +161,9 @@ function apiModelBoardSetGet(payload) {
     if (!modelCode) return { success: false, error: '機種コードが必要です' };
     var idx = _mbsBoardIndex(_bpBoardsLite());
     var res = _mbsLinesFor(_mbsReadAll(), modelCode, idx);
+    var asm = _mcAsmFor(_mcReadAll(), modelCode, _mcAsmIndex());
     return { success: true, modelCode: modelCode, lines: res.lines, totals: res.totals, updatedAt: res.updatedAt, updater: res.updater,
+             asmLines: asm, summary: _mcSummary(res.lines, asm), bands: AM_BANDS,
              candidates: res.lines.length ? [] : _mbsCandidates(modelCode, idx), rolePresets: MBS_ROLE_PRESETS };
   } catch (e) {
     Logger.log('[apiModelBoardSetGet] ' + e.message + '\n' + e.stack);
@@ -179,11 +185,12 @@ function apiModelBoardSetList() {
         allModels.push({ modelCode: code, modelName: names[code] });
       });
     } catch (e2) { Logger.log('[apiModelBoardSetList] 機種マスタ取得スキップ: ' + e2.message); }
-    var codes = [];
-    all.forEach(function (l) { if (codes.indexOf(l.modelCode) < 0) codes.push(l.modelCode); });
+    var codes = [], mcAll = _mcReadAll(), aIdx = _mcAsmIndex();
+    all.concat(mcAll).forEach(function (l) { if (codes.indexOf(l.modelCode) < 0) codes.push(l.modelCode); });
     var models = codes.map(function (c) {
-      var r = _mbsLinesFor(all, c, idx);
-      return { modelCode: c, modelName: names[c] || '', lines: r.lines, totals: r.totals, updatedAt: r.updatedAt, updater: r.updater };
+      var r = _mbsLinesFor(all, c, idx), asm = _mcAsmFor(mcAll, c, aIdx);
+      return { modelCode: c, modelName: names[c] || '', lines: r.lines, totals: r.totals, updatedAt: r.updatedAt, updater: r.updater,
+               asmLines: asm, summary: _mcSummary(r.lines, asm) };
     });
     models.sort(function (a, b) { return a.modelCode.localeCompare(b.modelCode, 'ja'); });
     return { success: true, models: models, allModels: allModels, rolePresets: MBS_ROLE_PRESETS };
@@ -203,6 +210,8 @@ function apiModelBoardSetSave(payload) {
     var raw = payload.lines || [];
     if (!Array.isArray(raw)) return { success: false, error: '構成の形式が不正です' };
     var idx = _mbsBoardIndex(_bpBoardsLite());
+    var aIdx = Array.isArray(payload.asmLines) ? _mcAsmIndex() : null;
+    if (aIdx) payload.asmLines.forEach(function (l, i) { if (l && l.asmId && !aIdx[String(l.asmId)]) throw new Error('組立費 ' + (i + 1) + '行目: 組立費マスタに見つかりません（再読み込みしてください）'); });
     var now = nowJST(), user = _bpUser();
     var newRows = [];
     for (var i = 0; i < raw.length; i++) {
@@ -227,8 +236,10 @@ function apiModelBoardSetSave(payload) {
       sh.getRange(2, 8, all.length, 1).setNumberFormat('@');
       sh.getRange(2, 1, all.length, MBS_NCOLS).setValues(all);
     }
+    var asmCount = 0;
+    if (Array.isArray(payload.asmLines)) asmCount = _mcAsmSave(modelCode, payload.asmLines, aIdx);   // 組立費の紐づけ（62）
     var res = _mbsLinesFor(_mbsReadAll(), modelCode, idx);
-    return { success: true, modelCode: modelCode, count: newRows.length, lines: res.lines, totals: res.totals };
+    return { success: true, modelCode: modelCode, count: newRows.length + asmCount, lines: res.lines, totals: res.totals };
   } catch (e) {
     Logger.log('[apiModelBoardSetSave] ' + e.message + '\n' + e.stack);
     return { success: false, error: e.message };

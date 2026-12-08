@@ -57,15 +57,22 @@ function matchOrderToQuote(orderMgmtId) {
  */
 function runBatchMatching() {
   try {
+    // ★ 軽量化（2026-12-08）: 以前は未紐づけの注文書1件ごとに 管理シート・注文書シートを丸ごと読み直していたため、
+    //   毎時30分のタイムアウトまでスプレッドシートを占有し、画面の読み込みが止まる原因になっていた。
+    //   → 両シートは最初に1回だけ読み、処理時間にも上限（4分）を設ける。
+    var startMs  = Date.now(), TIME_BUDGET_MS = 4 * 60 * 1000, timedOut = false;
     var ss = getSpreadsheet();
     var mgmtData = getAllMgmtData();
-    var quotes   = _getAllQuotesForMatching(ss);
+    var quotes   = _getAllQuotesForMatching(ss, mgmtData);
+    var orderCache = { mgmtData: mgmtData, itemsById: _buildOrderItemsMap(ss) };
 
     var autoCount      = 0;
     var candidateCount = 0;
     var candidatesStore = [];
 
     mgmtData.forEach(function(r) {
+      if (timedOut) return;
+      if (Date.now() - startMs > TIME_BUDGET_MS) { timedOut = true; Logger.log('[BATCH MATCH] 時間上限に達したため途中で終了します（次回の実行で続き）'); return; }
       var mgmtId  = String(r[MGMT_COLS.ID - 1]      || '').trim();
       var orderNo = String(r[MGMT_COLS.ORDER_NO - 1] || '').trim();
       var quoteNo = String(r[MGMT_COLS.QUOTE_NO - 1] || '').trim();
@@ -73,7 +80,7 @@ function runBatchMatching() {
 
       if (!orderNo || quoteNo || isLinked) return;
 
-      var orderInfo = _getOrderInfo(ss, mgmtId);
+      var orderInfo = _getOrderInfo(ss, mgmtId, orderCache);
       if (!orderInfo) return;
 
       var scored = _scoreQuotesForOrder(orderInfo, quotes);
@@ -565,9 +572,22 @@ function _updateQuoteSideLink(quoteMgmtId, orderMgmtId) {
 // データ取得ユーティリティ
 // ============================================================
 
-function _getOrderInfo(ss, mgmtId) {
-  var orderSheet = ss.getSheetByName(CONFIG.SHEET_ORDERS);
-  var mgmtData   = getAllMgmtData();
+/** 注文書シートを1回だけ読んで 管理ID → 明細[] にまとめる（バッチ処理用） */
+function _buildOrderItemsMap(ss) {
+  var map = {}, orderSheet = ss.getSheetByName(CONFIG.SHEET_ORDERS);
+  if (!orderSheet || orderSheet.getLastRow() <= 1) return map;
+  orderSheet.getRange(2, 1, orderSheet.getLastRow() - 1, 20).getValues().forEach(function(r) {
+    var mid = String(r[0]).trim(), itemName = String(r[8] || '').trim();
+    if (!mid || !itemName) return;
+    (map[mid] = map[mid] || []).push({ itemName: itemName, spec: String(r[9] || '').trim(), qty: Number(r[12]) || 0,
+                                       unitPrice: Number(r[14]) || 0, amount: Number(r[15]) || 0 });
+  });
+  return map;
+}
+
+/** cache（任意）: { mgmtData, itemsById } … 渡すとシートを読み直さない */
+function _getOrderInfo(ss, mgmtId, cache) {
+  var mgmtData   = (cache && cache.mgmtData) || getAllMgmtData();
   var mgmtRow    = mgmtData.find(function(r) {
     return String(r[MGMT_COLS.ID - 1]).trim() === mgmtId;
   });
@@ -575,21 +595,11 @@ function _getOrderInfo(ss, mgmtId) {
 
   var orderItems  = [];
   var orderAmount = 0;
-  if (orderSheet && orderSheet.getLastRow() > 1) {
-    var od = orderSheet.getRange(2, 1, orderSheet.getLastRow() - 1, 20).getValues();
-    od.forEach(function(r) {
-      if (String(r[0]).trim() !== mgmtId) return;
-      var itemName  = String(r[8]  || '').trim();
-      var spec      = String(r[9]  || '').trim();
-      var qty       = Number(r[12]) || 0;
-      var unitPrice = Number(r[14]) || 0;
-      var amount    = Number(r[15]) || 0;
-      if (itemName) {
-        orderItems.push({ itemName: itemName, spec: spec, qty: qty, unitPrice: unitPrice, amount: amount });
-        orderAmount += amount;
-      }
-    });
-  }
+  var itemsById   = (cache && cache.itemsById) || _buildOrderItemsMap(ss);
+  (itemsById[mgmtId] || []).forEach(function(it) {
+    orderItems.push({ itemName: it.itemName, spec: it.spec, qty: it.qty, unitPrice: it.unitPrice, amount: it.amount });
+    orderAmount += it.amount;
+  });
 
   return {
     mgmtId:      mgmtId,
@@ -624,9 +634,9 @@ function _getLinkedQuoteInfo(ss, quoteNo, orderMgmtId) {
   };
 }
 
-function _getAllQuotesForMatching(ss) {
+function _getAllQuotesForMatching(ss, mgmtDataOpt) {
   var quoteSheet    = ss.getSheetByName(CONFIG.SHEET_QUOTES);
-  var mgmtData      = getAllMgmtData();
+  var mgmtData      = mgmtDataOpt || getAllMgmtData();
   var quoteItemsMap = {};
 
   if (quoteSheet && quoteSheet.getLastRow() > 1) {
