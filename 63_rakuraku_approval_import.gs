@@ -10,7 +10,8 @@
 //   ・processNewEmails（15分ごと）の最後に呼ばれる。1回の実行は時間上限まで。過去120日分を順に取り込む。
 // ============================================================
 
-var RKA_QUERY = 'subject:最終承認完了報告 has:attachment filename:pdf newer_than:120d';
+// Gmail のフィルタで「見積管理システム読み込み用」ラベルが付く（件名に 最終承認完了報告）。ラベルが外れても件名で拾う
+var RKA_QUERY = '{label:見積管理システム読み込み用 subject:最終承認完了報告} has:attachment filename:pdf newer_than:120d';
 var RKA_CODES_KEY = 'RKA_IMPORTED_CODES';
 var RKA_CODE_RE = /^([A-Z]{1,2}\d{7}(?:-\d+)?)_/;
 
