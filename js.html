@@ -276,6 +276,19 @@ function exportQuoteCheckPdf() {
 }
 
 function _today() { const d = new Date(); return d.getFullYear() + ('0'+(d.getMonth()+1)).slice(-2) + ('0'+d.getDate()).slice(-2); }
+// ★ 楽楽販売の承認完了メールから見積書を今すぐ取り込む（63_rakuraku_approval_import.gs）
+function rkaImportNow() {
+  const b = document.getElementById('rka-import-btn');
+  if (b) { b.disabled = true; b.textContent = '⏳ 取込中…（最大4分）'; }
+  const done = () => { if (b) { b.disabled = false; b.textContent = '📥 承認済み見積を取込'; } };
+  google.script.run.withFailureHandler(err => { done(); showToast('取込に失敗: ' + ((err && err.message) || err), true); })
+    .withSuccessHandler(res => {
+      done();
+      if (!res || !res.success) { showToast((res && res.error) || '取込に失敗しました', true); return; }
+      showToast('承認済み見積：新規 ' + res.imported + '件 取込（登録済み・対象外 ' + res.skipped + '件' + (res.failed ? '、失敗 ' + res.failed + '件' : '') + '）', !!res.failed);
+      if (res.imported && typeof loadQuoteList === 'function') loadQuoteList();
+    }).handleApiRequest('rakurakuApprovalImport', null);
+}
 function showToast(msg, isError=false){
   const t=document.getElementById('toast'); if(!t) return;
   t.textContent=(isError?'✗ ':'✓ ')+msg; t.style.background=isError?'#dc2626':'#1e293b';

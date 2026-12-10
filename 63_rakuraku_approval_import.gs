@@ -77,13 +77,18 @@ function _rkaTitle(name) {
  * @return {{imported:number, skipped:number, failed:number}}
  */
 function _rkaImportApprovalMails(deadlineMs) {
-  var res = { imported: 0, skipped: 0, failed: 0 };
+  var res = { imported: 0, skipped: 0, failed: 0, busy: false };
   deadlineMs = deadlineMs || (Date.now() + 5 * 60 * 1000);
+  // 同時に2つ動かない（自動取込と「今すぐ取込」ボタン）。スクリプトロックは他の保存を止めるので使わない
+  var cache = CacheService.getScriptCache();
+  if (cache.get('RKA_RUNNING')) { res.busy = true; return res; }
+  cache.put('RKA_RUNNING', '1', Math.ceil((deadlineMs - Date.now()) / 1000) + 120);
+  try {
   var threads = GmailApp.search(RKA_QUERY, 0, 200);
   if (!threads.length) return res;
   var known = null;
-  // 古い順に処理（番号の若い順に登録される）
-  for (var i = threads.length - 1; i >= 0; i--) {
+  // ★ 新しい順に処理（以前は古い順で、過去分の取込に時間を使い切り 当日の承認分が後回しになっていた）
+  for (var i = 0; i < threads.length; i++) {
     var msgs = threads[i].getMessages();
     for (var j = 0; j < msgs.length; j++) {
       if (Date.now() > deadlineMs) { Logger.log('[RKA] 時間上限のため次回に続きます ' + JSON.stringify(res)); return res; }
@@ -113,15 +118,14 @@ function _rkaImportApprovalMails(deadlineMs) {
   }
   Logger.log('[RKA] ' + JSON.stringify(res));
   return res;
+  } finally { cache.remove('RKA_RUNNING'); }
 }
 
 /** 管理画面などから手動で実行する用（今すぐ取り込む） */
 function apiRakurakuApprovalImport() {
-  var lock = LockService.getScriptLock();
-  if (!lock.tryLock(30000)) return { success: false, error: '自動取込の実行中です。少し待ってからもう一度押してください' };
   try {
     var r = _rkaImportApprovalMails(Date.now() + 4 * 60 * 1000);
+    if (r.busy) return { success: false, error: '自動取込が実行中です。数分後にもう一度押してください' };
     return { success: true, imported: r.imported, skipped: r.skipped, failed: r.failed };
   } catch (e) { return { success: false, error: e.message }; }
-  finally { lock.releaseLock(); }
 }

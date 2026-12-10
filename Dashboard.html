@@ -7,7 +7,7 @@
 <script>
 // ★ スクリプト読込エラーの見える化：構文エラーでスクリプトが丸ごと無効になった場合に画面上部へ表示
 //   （ボタンが「反応しない」原因をコンソールを開かずに特定するため）
-window.__APP_BUILD__ = '2026-12-10a';
+window.__APP_BUILD__ = '2026-12-10b';
 console.log('%c[見積・注文管理] build ' + window.__APP_BUILD__, 'color:#2563eb;font-weight:bold');
 window.addEventListener('error', function (e) {
   var msg = String(e.message || '');
@@ -365,6 +365,7 @@ tr:hover td{background:#f8fafc;}
     <div class="topbar-actions">
       <span id="ocr-usage-badge"></span>
       <button class="topbar-btn" onclick="showPage('drivesearch')">🔍 全文検索</button>
+      <button class="topbar-btn" id="rka-import-btn" onclick="rkaImportNow()" title="楽楽販売の「最終承認完了報告」メールから、まだ登録されていない見積書を今すぐ取り込みます">📥 承認済み見積を取込</button>
       <button class="topbar-btn primary" onclick="openUploadModal()">＋ PDF登録</button>
     </div>
   </header>

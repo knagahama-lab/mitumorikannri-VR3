@@ -100,6 +100,8 @@ function _getChatWebhookUrl() {
 // ============================================================
 function processNewEmails() {
   var startMs = Date.now();
+  // ★ 楽楽販売の「最終承認完了報告」メールの見積書を先に取り込む（63_rakuraku_approval_import.gs）。最大6分
+  try { _rkaImportApprovalMails(startMs + 6 * 60 * 1000); } catch (e0) { Logger.log('[RAKURAKU APPROVAL ERROR] ' + e0.message); }
   try {
     var configs = getEmailConfigs();
     if (configs.length === 0) {
@@ -117,8 +119,6 @@ function processNewEmails() {
   } catch(e) {
     Logger.log('[processNewEmails ERROR] ' + e.message);
   }
-  // ★ 楽楽販売の「最終承認完了報告」メールに添付された見積書も取り込む（63_rakuraku_approval_import.gs）
-  try { _rkaImportApprovalMails(startMs + 10 * 60 * 1000); } catch (e2) { Logger.log('[RAKURAKU APPROVAL ERROR] ' + e2.message); }
 }
 
 function _processThreads(threads, configs, isInbox) {
