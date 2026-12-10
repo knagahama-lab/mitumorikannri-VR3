@@ -99,23 +99,26 @@ function _getChatWebhookUrl() {
 // メール監視（設定シート連動）
 // ============================================================
 function processNewEmails() {
+  var startMs = Date.now();
   try {
     var configs = getEmailConfigs();
     if (configs.length === 0) {
       Logger.log('[EMAIL] 有効な設定なし。「メール監視設定」シートを確認してください。');
-      return;
+    } else {
+      // 送信済みトレイ（見積書）
+      // ★ 以前は直近30スレッドだけ見ていたため、15分の間に送信が多いと古い見積書が漏れていた → 直近14日・100スレッドに拡大
+      var sentThreads = GmailApp.search('in:sent has:attachment filename:pdf newer_than:14d', 0, 100);
+      _processThreads(sentThreads, configs, false);
+
+      // 受信トレイ（注文書）
+      var inboxThreads = GmailApp.search('in:inbox has:attachment filename:pdf', 0, 30);
+      _processThreads(inboxThreads, configs, true);
     }
-
-    // 送信済みトレイ（見積書）
-    var sentThreads = GmailApp.search('in:sent has:attachment filename:pdf', 0, 30);
-    _processThreads(sentThreads, configs, false);
-
-    // 受信トレイ（注文書）
-    var inboxThreads = GmailApp.search('in:inbox has:attachment filename:pdf', 0, 30);
-    _processThreads(inboxThreads, configs, true);
   } catch(e) {
     Logger.log('[processNewEmails ERROR] ' + e.message);
   }
+  // ★ 楽楽販売の「最終承認完了報告」メールに添付された見積書も取り込む（63_rakuraku_approval_import.gs）
+  try { _rkaImportApprovalMails(startMs + 10 * 60 * 1000); } catch (e2) { Logger.log('[RAKURAKU APPROVAL ERROR] ' + e2.message); }
 }
 
 function _processThreads(threads, configs, isInbox) {
@@ -162,7 +165,9 @@ function _processThreads(threads, configs, isInbox) {
 // ============================================================
 // 見積書処理（メール添付）
 // ============================================================
-function _processQuotePdf(attachment, gmailMsg, msgId) {
+/** opt（任意）: { quoteNo: 読み取れなかった時の見積番号, subject: 件名の代わり } … 登録できたら管理IDを返す */
+function _processQuotePdf(attachment, gmailMsg, msgId, opt) {
+  opt = opt || {};
   var folderId  = CONFIG.QUOTE_FOLDER_ID;
   var folder    = DriveApp.getFolderById(folderId);
   var fileName  = nowJST().replace(/[\/: ]/g,'') + '_' + attachment.getName();
@@ -176,6 +181,8 @@ function _processQuotePdf(attachment, gmailMsg, msgId) {
     _logOcrResult(fileName, 'ocr_failed', '');
     return;
   }
+  if (!ocr.documentNo && opt.quoteNo) ocr.documentNo = opt.quoteNo;
+  var fallbackSubject = opt.subject || gmailMsg.getSubject();
 
   var mgmtId    = generateMgmtId();
   var ss        = getSpreadsheet();
@@ -185,7 +192,7 @@ function _processQuotePdf(attachment, gmailMsg, msgId) {
   var row = new Array(27).fill('');
   row[MGMT_COLS.ID              - 1] = mgmtId;
   row[MGMT_COLS.QUOTE_NO        - 1] = ocr.documentNo     || '';
-  row[MGMT_COLS.SUBJECT         - 1] = ocr.subject        || gmailMsg.getSubject();
+  row[MGMT_COLS.SUBJECT         - 1] = ocr.subject        || fallbackSubject;
   row[MGMT_COLS.CLIENT          - 1] = ocr.destCompany    || ocr.clientName || '';
   row[MGMT_COLS.STATUS          - 1] = CONFIG.STATUS.SENT;
   row[MGMT_COLS.QUOTE_DATE      - 1] = ocr.issueDate      || ocr.documentDate || '';
@@ -210,7 +217,7 @@ function _processQuotePdf(attachment, gmailMsg, msgId) {
     _apiLedgerUpdateUrl({
       quoteNo:   ocr.documentNo || '',
       dest:      ocr.destCompany || ocr.clientName || '',
-      subject:   ocr.subject     || gmailMsg.getSubject(),
+      subject:   ocr.subject     || fallbackSubject,
       issueDate: ocr.issueDate   || ocr.documentDate || nowJST().substring(0, 10),
       saveUrl:   pdfUrl,
     });
@@ -224,6 +231,7 @@ function _processQuotePdf(attachment, gmailMsg, msgId) {
   // Chat通知
   _sendChatNotification(mgmtId, 'quote');
   Logger.log('[QUOTE OK] ' + mgmtId);
+  return mgmtId;
 }
 
 function _writeQuoteLines(ss, mgmtSheet, mgmtRow, mgmtId, ocr, pdfUrl, folderUrl) {

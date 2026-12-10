@@ -73,6 +73,7 @@ function handleApiRequest(action, payload) {
     
     switch (action) {
       case 'getAll':              res = _apiGetAll(); break;
+      case 'rakurakuApprovalImport': res = apiRakurakuApprovalImport(); break;   // 楽楽販売 承認完了メールから見積書を今すぐ取込（63）
       case 'search':              res = _apiSearch(payload); break;
       case 'uploadPdf':           res = _apiUploadPdf(payload); break;
       case 'updateStatus':        res = _apiUpdateStatus(payload); break;
