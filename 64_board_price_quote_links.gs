@@ -135,7 +135,11 @@ function _bpqLabel(a) {
 /** 見積の取込後などに、シートのリンクを最新にする */
 function _bpqRefreshSheet() {
   if (!getSpreadsheet().getSheetByName(BP_SHEET)) return;
-  _bpWriteDocLinks(_bpInitSheets());
+  var boards = _bpBoardsLite(), auto = _bpqAutoLinks(boards);
+  _bpWriteDocLinks(_bpInitSheets(), auto);
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(5000)) return;   // 保存中なら次回（15分後）に回す
+  try { _bpqUpdateMasterLinks(boards, auto, false); } finally { lock.releaseLock(); }
 }
 
 /** 登録済みの見積書を、この基板の 仕掛／PCB の見積書として固定する */
@@ -155,4 +159,99 @@ function apiBoardPriceDocLink(payload) {
     return { success: true };
   } catch (e) { return { success: false, error: e.message }; }
   finally { try { lock.releaseLock(); } catch (e2) {} }
+}
+
+// ------------------------------------------------------------
+// 基板PCB価格マスタ（と元の外部スプレッドシート）の 仕掛公表単価／PCB公表単価 のリンクを、弊社見積書に張り替える
+//   ・単価が基板価格表の売価と一致した見積書だけ。セルの金額も同じときだけ張り替える（金額は変えない）
+//   ・手動で別の見積書を付けた基板は対象外
+//   ・張り替える前のリンクは「基板PCB価格_リンク変更履歴」に残す
+// ------------------------------------------------------------
+var BPQ_LOG_SHEET = '基板PCB価格_リンク変更履歴';
+
+/** セルの金額・文字を変えずにリンクだけ張り替える。戻り値 { st: '変更'|'同じ'|'対象外', old, note } */
+function _bpqSetLink(cell, price, url) {
+  var v = cell.getValue(), f = cell.getFormula(), n = Number(String(v).normalize('NFKC').replace(/[,¥\\\s円]/g, ''));
+  if (v === '' || isNaN(n) || Math.abs(n - price) >= 1) return { st: '対象外', old: '', note: 'セルの金額（' + v + '）が見積書の単価（' + price + '）と違う' };
+  var isLink = /^=HYPERLINK\(/i.test(f), old = '';
+  if (f && !isLink) return { st: '対象外', old: '', note: 'セルが計算式' };
+  if (isLink) { var m = f.match(/^=HYPERLINK\(\s*"([^"]*)"/i); old = m ? m[1] : f; }
+  else { var rt = cell.getRichTextValue(); old = (rt && rt.getLinkUrl()) || ''; }
+  if (old === url) return { st: '同じ', old: old, note: '' };
+  // 数値のセルは HYPERLINK 式にする（文字リンクにすると数値でなくなり、合計などの計算に入らなくなるため）
+  if (typeof v === 'number') cell.setFormula('=HYPERLINK("' + url.replace(/"/g, '""') + '",' + v + ')');
+  else cell.setRichTextValue(SpreadsheetApp.newRichTextValue().setText(String(v)).setLinkUrl(url).build());
+  return { st: '変更', old: old, note: '' };
+}
+
+/**
+ * @param force true = マスタ側が変更済みでも、外部シートを確認し直す（「マスタへ反映」ボタン）
+ * @return { changed, extChanged, notes: [] }
+ */
+function _bpqUpdateMasterLinks(boards, auto, force) {
+  var res = { changed: 0, extChanged: 0, notes: [] };
+  var ss = getSpreadsheet(), sheet = ss.getSheetByName(MASTER_BOARD_PRICE_SHEET);
+  if (!sheet || sheet.getLastRow() <= 1 || sheet.getMaxColumns() < MASTER_BOARD_PRICE_LINKS_COL) return res;
+  var manual = {}, doc = ss.getSheetByName(BP_DOC_SHEET);
+  if (doc && doc.getLastRow() > 1) doc.getRange(2, 1, doc.getLastRow() - 1, BP_DOC_HEADERS.length).getValues().forEach(function (d) { if (d[0]) manual[d[1] + '|' + d[3]] = String(d[5]); });
+
+  var data = sheet.getRange(2, 1, sheet.getLastRow() - 1, MASTER_BOARD_PRICE_LINKS_COL).getValues();
+  var cc = MASTER_BOARD_PRICE_HEADERS.indexOf('基板コード'), logs = [], ext = null, extErr = '';
+  var openExt = function () {
+    if (ext || extErr) return ext;
+    try {
+      ext = SpreadsheetApp.openById(MASTER_PRICE_EXTERNAL_SHEET_ID).getSheets().filter(function (x) { return x.getSheetId() === MASTER_PRICE_EXTERNAL_GID; })[0] || null;
+      if (!ext) extErr = '元のスプレッドシートのタブが見つかりません';
+    } catch (e) { extErr = '元のスプレッドシートを開けません: ' + e.message; }
+    return ext;
+  };
+  boards.forEach(function (b) {
+    var code = _bpmCode(b.name); if (!code) return;
+    [BPQ_KIND_MAT, BPQ_KIND_PCB].forEach(function (kind) {
+      var key = b.id + '|' + kind, a = auto[key];
+      if (!a || a.source !== 'quote' || !a.match) return;
+      if (manual[key] && manual[key] !== a.url) return;
+      var h = BPQ_MASTER_COL[kind], col = MASTER_BOARD_PRICE_HEADERS.indexOf(h) + 1;
+      data.forEach(function (r, i) {
+        if (_bpmCode(r[cc]) !== code) return;
+        var links = {};
+        try { links = JSON.parse(r[MASTER_BOARD_PRICE_LINKS_COL - 1] || '{}'); } catch (pe) { return; }
+        var was = links[h] || '';
+        if (was === a.url && !force) return;
+        var x = _bpqSetLink(sheet.getRange(i + 2, col), a.price, a.url);
+        if (x.st === '対象外') { if (force) res.notes.push(b.name + ' ' + h + '：' + x.note); return; }
+        if (was !== a.url) {
+          links[h] = a.url;
+          r[MASTER_BOARD_PRICE_LINKS_COL - 1] = JSON.stringify(links);
+          sheet.getRange(i + 2, MASTER_BOARD_PRICE_LINKS_COL).setValue(r[MASTER_BOARD_PRICE_LINKS_COL - 1]);
+        }
+        var localChanged = x.st === '変更' || was !== a.url;
+        if (localChanged) res.changed++;
+        // 元の外部スプレッドシート：行がずれていないか 基板コードで確かめてから
+        var extRow = Number(r[MASTER_BOARD_PRICE_EXTROW_COL - 1]) || 0, e = { st: '対象外', old: '', note: '元の行なし' };
+        if (extRow) {
+          var es = openExt();
+          if (!es) e.note = extErr;
+          else {
+            try {
+              if (_bpmCode(es.getRange(extRow, cc + 1).getValue()) !== code) e.note = '行がずれている（' + extRow + '行目の基板コードが違う）';
+              else e = _bpqSetLink(es.getRange(extRow, col), a.price, a.url);
+            } catch (ee) { e.note = ee.message; }
+          }
+          if (e.st === '変更') res.extChanged++;
+          else if (e.st === '対象外') res.notes.push(b.name + ' ' + h + '（元のスプレッドシート）：' + e.note);
+        }
+        if (localChanged || e.st === '変更') logs.push([nowJST(), b.name, h, a.quoteNo, a.price, a.url, i + 2, was || x.old, extRow || '', e.st + (e.note ? '：' + e.note : ''), e.old]);
+      });
+    });
+  });
+  if (logs.length) {
+    var lg = ss.getSheetByName(BPQ_LOG_SHEET);
+    if (!lg) {
+      lg = ss.insertSheet(BPQ_LOG_SHEET);
+      _bpSetHeader(lg, ['変更日時', '基板名', '項目', '見積No', '単価', '新しいリンク', 'マスタの行', 'マスタの元のリンク', '元シートの行', '元シートの結果', '元シートの元のリンク'], '#FFF3E0');
+    }
+    lg.getRange(lg.getLastRow() + 1, 1, logs.length, logs[0].length).setValues(logs);
+  }
+  return res;
 }

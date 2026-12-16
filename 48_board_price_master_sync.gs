@@ -97,7 +97,11 @@ function apiBoardPriceSyncMasterAll() {
       else if (r.added) added.push(b.name);
       else skipped++;
     });
-    return { success: true, updated: updated, added: added, skipped: skipped };
+    // 仕掛・PCB公表単価のリンクも、単価が一致した弊社見積書に張り替える（64_board_price_quote_links.gs）
+    var lk = { changed: 0, extChanged: 0, notes: [] };
+    try { SpreadsheetApp.flush(); var bs = _bpBoardsLite(); lk = _bpqUpdateMasterLinks(bs, _bpqAutoLinks(bs), true); }
+    catch (le) { lk.notes.push('リンクの張り替えに失敗: ' + le.message); }
+    return { success: true, updated: updated, added: added, skipped: skipped, links: lk };
   } catch (e) {
     return { success: false, error: e.message };
   } finally {

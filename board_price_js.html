@@ -373,11 +373,16 @@ function bptRender() {
 function bptSyncMaster() {
   if (!confirm('基板価格表の金額を 基板PCB価格マスタ へ反映します。\n'
     + '（PCB原価・実装費・仕掛原価(PCB抜き)・PCB公表単価・仕掛公表単価・公表単価合計）\n'
+    + '仕掛・PCB公表単価のリンクは、単価が一致した弊社見積書に張り替えます（元のリンクは履歴シートに残ります）。\n'
     + '基板価格表で空欄の項目はマスタを書き換えません。よろしいですか？')) return;
   showToast('マスタへ反映しています…');
   _bptApi('boardPriceSyncMaster', {}, res => {
     showToast('基板PCB価格マスタへ反映しました：更新 ' + res.updated + '件'
-      + (res.added.length ? '／追加 ' + res.added.length + '件（' + res.added.join('、') + '）' : ''));
+      + (res.added.length ? '／追加 ' + res.added.length + '件（' + res.added.join('、') + '）' : '')
+      + (res.links ? '／見積書リンク変更 マスタ' + res.links.changed + '件・元のスプレッドシート' + res.links.extChanged + '件' : ''));
+    if (res.links && (res.links.notes || []).length) {
+      bptModal('見積書リンクを張り替えなかった項目', '<ul style="font-size:13px;line-height:1.8;padding-left:20px;">' + res.links.notes.map(n => '<li>' + _esc(n) + '</li>').join('') + '</ul>', 720);
+    }
     try { if (typeof _plMasterRows !== 'undefined') _plMasterRows = []; } catch (e) {}
   });
 }
