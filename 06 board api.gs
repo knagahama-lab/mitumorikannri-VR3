@@ -343,6 +343,7 @@ function handleApiRequest(action, payload) {
       case 'boardPriceSyncMaster':    return apiBoardPriceSyncMasterAll();
       case 'asmList':                 return apiAsmList();
       case 'asmSave':                 return apiAsmSave(payload);
+      case 'asmCopyTarget':           return apiAsmCopyTarget(payload);
       case 'asmHistory':              return apiAsmHistory(payload);
       case 'asmDocUpload':            return apiAsmDocUpload(payload);
       case 'asmDocList':              return apiAsmDocList(payload);

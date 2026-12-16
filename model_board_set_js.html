@@ -76,9 +76,17 @@ function _mbsTotals(calcs) {
 // ── 組立費（組立費マスタ）──
 function mbsEnsureAsm(cb) {
   if (typeof ASM !== 'undefined' && ASM.loaded) { cb(); return; }
-  _bptApi('asmList', {}, res => { ASM.rows = res.rows || []; ASM.bands = res.bands || []; ASM.docKinds = res.docKinds || ASM.docKinds; ASM.loaded = true; cb(); }, () => cb());
+  _bptApi('asmList', {}, res => { ASM.rows = res.rows || []; ASM.bands = res.bands || []; ASM.docKinds = res.docKinds || ASM.docKinds; ASM.initials = res.initials || ASM.initials; ASM.loaded = true; cb(); }, () => cb());
 }
-const _mbsAsmLabel = r => r ? `${r.frame} × ${r.kind}${r.item && r.item !== '組立費' ? '（♻ ' + r.item + '）' : ''}` : '';
+/** 機種コード（'P:A79' の「P:」は機種区分）→ 組立費の対象機種 */
+const _mbsAsmTarget = code => _asmNormTarget(String(code || '').normalize('NFKC').replace(/^[^:]*:/, ''));
+/** この行より、その機種に合う単価（機種専用・頭文字）が登録されていれば返す */
+function _mbsAsmBetter(asmId, code) {
+  const r = (ASM.rows || []).find(x => x.id === asmId); if (!r) return null;
+  const e = _asmEffective(_mbsAsmTarget(code)).find(x => _asmKey(x) === _asmKey(r));
+  return e && e.id !== r.id && e.target ? e : null;
+}
+const _mbsAsmLabel = r => r ? `${r.target ? '【' + r.target + '】' : ''}${r.frame} × ${r.kind}${r.item && r.item !== '組立費' ? '（♻ ' + r.item + '）' : ''}` : '';
 function _mbsAsmCalc(l) {
   const r = (ASM.rows || []).find(x => x.id === l.asmId) || null;
   let q = Number(l.qty); if (!(q > 0)) q = 1;
@@ -188,7 +196,7 @@ function mbsRenderView(cid) {
     <div class="mbs-sec">🛠 組立費（組立費マスタ）</div>
     <div style="overflow:auto;"><table class="mbs"><thead><tr><th>枠構成</th><th>基板種別</th><th>費目</th><th>ロット数</th><th>数量</th><th>販売単価</th><th>原価</th><th>販売小計</th><th>原価小計</th><th>実利益小計</th></tr></thead><tbody>
     ${(d.asmLines || []).map(a => { const inv = a.profit != null && a.profit < 0;
-      return `<tr class="${inv ? 'inv' : ''}"><td>${_esc(a.frame)}</td><td>${_esc(a.kind)}</td><td>${a.item && a.item !== '組立費' ? '<span style="color:#15803d;font-weight:700;">♻ ' + _esc(a.item) + '</span>' : _esc(a.item)}${a.resolved ? '' : ' <span class="bpt-tag warn">マスタに無し</span>'}</td>
+      return `<tr class="${inv ? 'inv' : ''}"><td>${a.target ? '<b>' + _esc(a.target) + '</b> ' : ''}${_esc(a.frame)}</td><td>${_esc(a.kind)}</td><td>${a.item && a.item !== '組立費' ? '<span style="color:#15803d;font-weight:700;">♻ ' + _esc(a.item) + '</span>' : _esc(a.item)}${a.resolved ? '' : ' <span class="bpt-tag warn">マスタに無し</span>'}</td>
         <td>${_esc(a.band)}</td><td class="r">${_bptNum(a.qty)}</td><td class="r">${_bptNum(a.unitSale)}</td><td class="r">${_bptNum(a.unitCost)}</td>
         <td class="r">${_bptNum(a.sale)}</td><td class="r">${_bptNum(a.cost)}</td><td class="r ${inv ? 'bpt-bad' : ''}">${_bptNum(a.profit)}</td></tr>`; }).join('') || '<tr><td colspan="10" class="pt-muted">組立費はまだ紐づけていません（「✏️ 構成を編集」から追加できます）</td></tr>'}
     </tbody><tfoot><tr><td colspan="7" style="text-align:right;">組立費 合計</td><td class="r">${_bptNum(d.summary ? d.summary.asm.sale : null)}</td><td class="r">${_bptNum(d.summary ? d.summary.asm.cost : null)}</td><td class="r">${_bptNum(d.summary ? d.summary.asm.profit : null)}</td></tr></tfoot></table></div>`;
@@ -229,9 +237,12 @@ function mbsRenderEdit() {
     <div style="margin:8px 0 12px;"><button class="btn btn-outline btn-sm" onclick="mbsEditAdd()">＋ 行を追加</button></div>
     <div class="mbs-sec">🛠 組立費（組立費マスタから選ぶ。エコリユースの解体費・検査費も選べます）</div>
     ${(() => { const bands = ASM.bands.length ? ASM.bands : ['1～1,000'];
-      const opts = sel => '<option value="">（選択）</option>' + (ASM.rows || []).filter(r => r.status !== '廃止' || r.id === sel).map(r => `<option value="${_esc(r.id)}"${r.id === sel ? ' selected' : ''}>${_esc(_mbsAsmLabel(r))}</option>`).join('');
+      const eff = _asmEffective(_mbsAsmTarget(E.modelCode)), effIds = eff.map(r => r.id);
+      const opt = (r, sel) => `<option value="${_esc(r.id)}"${r.id === sel ? ' selected' : ''}>${_esc(_mbsAsmLabel(r))}</option>`;
+      const opts = sel => '<option value="">（選択）</option><optgroup label="この機種で使う単価">' + eff.map(r => opt(r, sel)).join('') + '</optgroup><optgroup label="その他">'
+        + (ASM.rows || []).filter(r => !effIds.includes(r.id) && (r.status !== '廃止' || r.id === sel)).map(r => opt(r, sel)).join('') + '</optgroup>';
       return `<div style="overflow:auto;"><table class="mbs"><thead><tr><th>組立費（枠構成 × 基板種別 × 費目）</th><th style="width:130px;">ロット数</th><th style="width:70px;">数量</th><th>金額（自動）</th><th style="width:36px;"></th></tr></thead><tbody>
-      ${(E.asm || []).map((a, i) => `<tr><td><select onchange="mbsAsmSet(${i},'asmId',this.value)">${opts(a.asmId)}</select></td>
+      ${(E.asm || []).map((a, i) => `<tr><td><select onchange="mbsAsmSet(${i},'asmId',this.value);mbsRenderEdit()">${opts(a.asmId)}</select>${(b => b ? `<div style="font-size:11px;color:#b45309;margin-top:3px;">⚠️ ${_esc(b.target)} 用の単価があります <button class="btn btn-outline btn-sm" style="padding:0 7px;" onclick="mbsAsmSet(${i},'asmId','${_esc(b.id)}');mbsRenderEdit()">切り替える</button></div>` : '')(_mbsAsmBetter(a.asmId, E.modelCode))}</td>
         <td><select onchange="mbsAsmSet(${i},'band',this.value)">${bands.map(b => `<option${b === (a.band || '1～1,000') ? ' selected' : ''}>${_esc(b)}</option>`).join('')}</select></td>
         <td><input type="number" min="1" max="999" step="1" value="${_esc(a.qty || 1)}" oninput="mbsAsmSet(${i},'qty',this.value)"></td>
         <td id="mbs-apv-${i}"></td><td><button class="btn btn-outline btn-sm" onclick="mbsAsmRemove(${i})">✕</button></td></tr>`).join('') || '<tr><td colspan="5" class="pt-muted">まだありません</td></tr>'}
@@ -413,7 +424,7 @@ function mbsRenderList() {
       const judge = t.profit === null ? '<span class="pt-muted">—</span>' : t.inverted ? '<span class="bpt-bad">⚠️ 逆ざや</span>' : `<span class="bpt-ok">余裕 ${_bptYen(t.profit)}</span>${t.headroomRate != null ? `<div class="pt-muted">原価+${t.headroomRate}%まで</div>` : ''}`;
       return `<tr class="${t.inverted ? 'bpt-inv' : ''}"><td class="name">${_esc(m.modelCode)}</td><td>${_esc(m.modelName)}</td>
         <td style="font-size:11.5px;line-height:1.6;">${m.lines.map(l => `${_esc(l.role)}: <b>${_esc(l.boardName)}</b>${l.qty > 1 ? '×' + l.qty : ''}${l.resolved ? '' : ' <span class="bpt-tag warn">未登録</span>'}`).join('<br>')}</td>
-        <td style="font-size:11.5px;line-height:1.6;">${(m.asmLines || []).map(a => `${_esc(a.frame)} ${_esc(a.kind)}${a.item && a.item !== '組立費' ? ' <span style="color:#15803d;">♻' + _esc(a.item) + '</span>' : ''} <span class="pt-muted">(${_esc(a.band)})</span>`).join('<br>') || '<span class="pt-muted">—</span>'}</td>
+        <td style="font-size:11.5px;line-height:1.6;">${(m.asmLines || []).map(a => `${a.target ? '<b>' + _esc(a.target) + '</b> ' : ''}${_esc(a.frame)} ${_esc(a.kind)}${a.item && a.item !== '組立費' ? ' <span style="color:#15803d;">♻' + _esc(a.item) + '</span>' : ''} <span class="pt-muted">(${_esc(a.band)})</span>`).join('<br>') || '<span class="pt-muted">—</span>'}</td>
         <td class="num">${_bptNum(sm.mat.sale)}</td><td class="num">${_bptNum(sm.pcb.sale)}</td><td class="num">${_bptNum(sm.asm.sale)}</td>
         <td class="num pt-cur">${t.sale === null ? '' : _bptNum(t.sale)}</td><td class="num">${t.cost === null ? '' : _bptNum(t.cost)}</td>
         <td class="num calc ${t.inverted ? 'bpt-bad' : ''}">${t.profit === null ? '<span class="pt-muted">—</span>' : _bptNum(t.profit)}</td>
@@ -445,7 +456,7 @@ function mbsOpenAddGo() {
 function mbsCsv() {
   const rows = _mbsListFiltered().map(m => { const sm = m.summary || { mat: m.totals, pcb: {}, asm: {}, all: m.totals };
     return [m.modelCode, m.modelName, m.lines.map(l => l.role + ':' + l.boardName + (l.qty > 1 ? '×' + l.qty : '')).join(' / '),
-    (m.asmLines || []).map(a => a.frame + ' ' + a.kind + ' ' + a.item + '(' + a.band + ')' + (a.qty > 1 ? '×' + a.qty : '')).join(' / '),
+    (m.asmLines || []).map(a => (a.target ? a.target + ' ' : '') + a.frame + ' ' + a.kind + ' ' + a.item + '(' + a.band + ')' + (a.qty > 1 ? '×' + a.qty : '')).join(' / '),
     sm.mat.sale, sm.mat.cost, sm.pcb.sale, sm.pcb.cost, sm.asm.sale, sm.asm.cost, sm.all.sale, sm.all.cost, sm.all.profit, sm.all.rate, sm.all.inverted ? '逆ざや' : '', sm.all.incomplete || ''].map(x => x == null ? '' : x); });
   _downloadCsv('機種別構成_' + _today() + '.csv', ['機種コード', '機種名', '仕掛基板', '組立費', '仕掛売値', '仕掛原価', 'PCB売価', 'PCB原価', '組立費販売', '組立費原価', '合計売値', '合計原価', '実利益', '実利益率%', '判定', '金額未入力の件数'], rows);
 }

@@ -38,7 +38,7 @@ function _mcReadAll() {
   if (last < 2) return [];
   return sh.getRange(2, 1, last - 1, MC_HEADERS.length).getValues().filter(function (r) { return r[0] && r[1]; }).map(function (r) {
     return { id: String(r[0]), modelCode: String(r[1]), asmId: String(r[2]), frame: String(r[3]), kind: String(r[4]), item: String(r[5] || '組立費'),
-             band: String(r[6] || MC_DEFAULT_BAND), qty: Number(r[7]) || 1, order: Number(r[8]) || 0, updatedAt: String(r[9] || '') };
+             band: AM_BAND_ALIAS[String(r[6])] || String(r[6] || MC_DEFAULT_BAND), qty: Number(r[7]) || 1, order: Number(r[8]) || 0, updatedAt: String(r[9] || '') };
   });
 }
 
@@ -49,7 +49,7 @@ function _mcAsmLineCalc(line, row) {
   var num = function (v) { return typeof v === 'number' && !isNaN(v) ? v : null; };
   var c = row ? num(row.cost[bi]) : null, s = row ? num(row.sale[bi]) : null;
   return {
-    asmId: row ? row.id : String(line.asmId || ''), frame: row ? row.frame : line.frame, kind: row ? row.kind : line.kind, item: row ? (row.item || '組立費') : line.item,
+    asmId: row ? row.id : String(line.asmId || ''), frame: row ? row.frame : line.frame, kind: row ? row.kind : line.kind, item: row ? (row.item || '組立費') : line.item, target: row ? row.target : '',
     band: AM_BANDS[bi], qty: q, resolved: !!row, unitSale: s, unitCost: c,
     sale: s === null ? null : _bpRound(s * q, 2), cost: c === null ? null : _bpRound(c * q, 2),
     profit: (s !== null && c !== null) ? _bpRound((s - c) * q, 2) : null, complete: s !== null && c !== null,

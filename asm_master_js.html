@@ -2,9 +2,13 @@
   /* 組立費マスタ（61_assembly_master.gs）。価格表 → 基板価格表 の頭文字「🛠 組立費」から表示 */
   table.asm{ border-collapse:collapse; font-size:12px; background:#fff; }
   table.asm th, table.asm td{ border:1px solid #64748b; padding:4px 7px; }
-  table.asm thead th{ background:#e2e8f0; text-align:center; white-space:nowrap; position:sticky; top:0; z-index:1; }
-  table.asm thead tr:nth-child(2) th{ top:27px; }
+  table.asm thead th{ background:#e2e8f0; text-align:center; white-space:nowrap; }
+  table.asm thead{ position:sticky; top:0; z-index:2; box-shadow:0 1px 0 #64748b; }
   table.asm td.num{ text-align:right; white-space:nowrap; font-variant-numeric:tabular-nums; }
+  table.asm .bpt-ops .btn{ white-space:nowrap; }
+  table.asm tr.asm-tgt td{ background:#0f766e; color:#fff; font-weight:700; font-size:13px; }
+  table.asm tr.asm-fb td.num{ color:#94a3b8; }
+  table.asm .asm-src{ display:inline-block; padding:0 6px; border-radius:8px; background:#e2e8f0; color:#475569; font-size:10.5px; font-weight:700; }
   table.asm tr.asm-frame td{ background:#1e3a8a; color:#fff; font-weight:700; }
   table.asm tr.asm-sale td.v{ background:#fef9c3; font-weight:700; }
   table.asm td.asm-kind{ font-weight:700; background:#f8fafc; }
@@ -16,19 +20,20 @@
   table.asm .asm-item{ display:inline-block; margin-top:2px; padding:0 6px; border-radius:8px; background:#16a34a; color:#fff; font-size:10.5px; font-weight:700; }
   table.asm tr.asm-sum td{ background:#dcfce7; font-weight:700; }
   table.asm tr.asm-sum.sale td.v{ background:#bbf7d0; }
-  .asm-bands{ display:grid; grid-template-columns:90px repeat(8, minmax(0,1fr)); gap:4px; align-items:center; font-size:11px; }
+  .asm-bands{ display:grid; grid-template-columns:80px repeat(9, minmax(0,1fr)); gap:4px; align-items:center; font-size:11px; }
   .asm-bands input{ width:100%; padding:5px 6px; border:1px solid var(--border); border-radius:5px; font-size:12px; text-align:right; box-sizing:border-box; }
   .asm-bands .h{ font-weight:700; color:var(--text-sub); text-align:center; }
   .asm-bands .sale input{ background:#fefce8; }
 </style>
 <script>
 // ============================================================
-// 組立費マスタ：枠構成 × 基板種別 ごとの 原価・販売単価（見本機／数量帯6区分／中古基板使用）
+// 組立費マスタ：枠構成 × 基板種別 ごとの 原価・販売単価（見本機／数量帯6区分／ALL中古・D基板中古）。機種の頭文字・機種ごとにも登録できる
 //   金額を変えるときは変更理由と適用日が必須（履歴に残る）。提出見積書・コスト査定表・仕入見積書を添付できる。
 // ============================================================
 const ASM_ITEMS = ['組立費', '解体費', 'ICT検査費', 'FCT検査費'];   // 解体費・ICT検査費・FCT検査費 = エコリユース
 const _asmIsEco = r => r.item && r.item !== '組立費';
-const ASM = { ecoOnly: false, rows: [], bands: [], docKinds: ['提出見積書', 'コスト査定表', '仕入見積書'], loaded: false, loading: false, frame: '', q: '', showOff: false, edit: null, docsId: null };
+const ASM_BANDS0 = ['見本機', '1～1,000', '1,001～2,500', '2,501～3,500', '3,501～5,000', '5,001～10,000', '10,001～', 'ALL中古基板使用', 'D基板中古使用'];
+const ASM = { target: '', initials: ['NA', 'A', 'D', 'C', 'E'], ecoOnly: false, rows: [], bands: [], docKinds: ['提出見積書', 'コスト査定表', '仕入見積書'], loaded: false, loading: false, frame: '', q: '', showOff: false, edit: null, docsId: null };
 const ASM_DOC_ACCEPT = '.pdf,.png,.jpg,.jpeg,.xlsx,.xls,.xlsm,.csv';
 const _asmV = v => v === '' || v == null ? '' : v === '-' ? '-' : Number(v).toLocaleString('ja-JP', { maximumFractionDigits: 2 });
 const _asmIsNum = v => typeof v === 'number' && !isNaN(v);
@@ -39,25 +44,68 @@ function asmLoad(force) {
   const el = document.getElementById('bpt-table');
   if (el && BPT.prefix === 'ASM' && (!ASM.loaded || force)) el.innerHTML = '<div class="loading"><div class="spinner"></div><br>組立費マスタを読み込み中...</div>';
   _bptApi('asmList', {}, res => {
-    ASM.loading = false; ASM.loaded = true; ASM.rows = res.rows || []; ASM.bands = res.bands || []; ASM.docKinds = res.docKinds || ASM.docKinds;
+    ASM.loading = false; ASM.loaded = true; ASM.rows = res.rows || []; ASM.bands = res.bands || []; ASM.docKinds = res.docKinds || ASM.docKinds; ASM.initials = res.initials || ASM.initials;
     if (BPT.prefix === 'ASM') asmRenderInto(document.getElementById('bpt-table'));
   }, () => { ASM.loading = false; if (el) el.innerHTML = '<div class="loading">読み込みに失敗しました。<button class="btn btn-outline btn-sm" onclick="asmLoad(true)">↻ 再読み込み</button></div>'; });
 }
 
+// ── 対象機種：''＝共通／頭文字（A）／機種コード（A85）。単価は 機種 → 頭文字 → 共通 の順に登録があるものを使う ──
+const _asmNormTarget = v => String(v == null ? '' : v).normalize('NFKC').toUpperCase().replace(/\s/g, '').replace(/^共通$/, '');
+function _asmInitialOf(t) {
+  if (!t || ASM.initials.includes(t)) return t || '';
+  const m = t.match(/^([A-Z]+)\d/); return m && ASM.initials.includes(m[1]) ? m[1] : '';
+}
+const _asmTargetLabel = t => !t ? '共通' : ASM.initials.includes(t) ? t + ' 機種' : t + ' 専用';
+const _asmKey = r => [r.frame, r.kind, r.item || '組立費'].map(x => String(x).normalize('NFKC').toUpperCase().replace(/\s/g, '')).join('|');
+/** その対象（A85 など）で実際に使う行。登録が無いものは 頭文字 → 共通 の行を使う */
+function _asmEffective(target) {
+  const ini = _asmInitialOf(target), got = {};
+  [...new Set([target, ini, ''])].forEach(t => ASM.rows.forEach(r => { if (r.status !== '廃止' && (r.target || '') === t && !got[_asmKey(r)]) got[_asmKey(r)] = r; }));
+  return Object.values(got);
+}
+function _asmTargetCmp(a, b) {
+  const k = t => { const i = ASM.initials.indexOf(_asmInitialOf(t)); return i < 0 ? 99 : i; };
+  return k(a) - k(b) || (ASM.initials.includes(b) ? 1 : 0) - (ASM.initials.includes(a) ? 1 : 0) || a.localeCompare(b, 'ja', { numeric: true });
+}
+/** 表示する行：[{ r, sec: 見出しの対象, fb: 上位（共通・頭文字）の単価を使っているか }] */
+function _asmView() {
+  const T = ASM.target, out = [], own = t => ASM.rows.filter(r => (r.target || '') === t).forEach(r => out.push({ r, sec: t, fb: false }));
+  const targets = [...new Set(ASM.rows.map(r => r.target || ''))].filter(Boolean).sort(_asmTargetCmp);
+  if (T === '' || T === '__c') {
+    own('');
+    if (T === '') targets.forEach(own);
+    return out;
+  }
+  const ids = {};
+  _asmEffective(T).forEach(r => { ids[r.id] = 1; out.push({ r, sec: T, fb: (r.target || '') !== T }); });
+  ASM.rows.forEach(r => { if ((r.target || '') === T && !ids[r.id]) out.push({ r, sec: T, fb: false }); });   // 廃止の行
+  // 頭文字を選んだときは、その頭文字の機種専用の単価も下に出す
+  if (ASM.initials.includes(T)) targets.filter(t => t !== T && _asmInitialOf(t) === T).forEach(own);
+  return out;
+}
 function _asmFiltered() {
   const kws = normalizeSearchText(ASM.q || '').split(/\s+/).filter(Boolean);
-  // 後から追加した行も同じ枠構成のまとまりに入るよう、枠構成の初出順 → 行の順に並べる
+  // 後から追加した行も同じまとまりに入るよう、対象 → 枠構成の初出順 → 基板種別の初出順 → 費目 の順に並べる
   const fo = {}, ko = {}; ASM.rows.forEach((r, i) => { if (!(r.frame in fo)) fo[r.frame] = i; const k = r.frame + '|' + r.kind; if (!(k in ko)) ko[k] = i; });
   const io = r => { const i = ASM_ITEMS.indexOf(r.item || '組立費'); return i < 0 ? 99 : i; };
-  const sorted = ASM.rows.map((r, i) => [r, i]).sort((a, b) => (fo[a[0].frame] - fo[b[0].frame]) || (ko[a[0].frame + '|' + a[0].kind] - ko[b[0].frame + '|' + b[0].kind]) || (io(a[0]) - io(b[0])) || (a[1] - b[1])).map(x => x[0]);
-  return sorted.filter(r => {
+  const view = _asmView(), so = {};
+  view.forEach((v, i) => { v.i = i; if (!(v.sec in so)) so[v.sec] = i; });
+  view.sort((a, b) => (so[a.sec] - so[b.sec]) || (fo[a.r.frame] - fo[b.r.frame]) || (ko[a.r.frame + '|' + a.r.kind] - ko[b.r.frame + '|' + b.r.kind]) || (io(a.r) - io(b.r)) || (a.i - b.i));
+  return view.filter(v => {
+    const r = v.r;
     if (!ASM.showOff && r.status === '廃止') return false;
     if (ASM.frame && r.frame !== ASM.frame) return false;
-    if (ASM.ecoOnly && !_asmIsEco(r) && !ASM.rows.some(x => _asmIsEco(x) && x.frame === r.frame && x.kind === r.kind)) return false;
+    if (ASM.ecoOnly && !_asmIsEco(r) && !view.some(x => x.sec === v.sec && _asmIsEco(x.r) && x.r.frame === r.frame && x.r.kind === r.kind)) return false;
     if (!kws.length) return true;
-    const t = normalizeSearchText([r.frame, r.kind, r.item, _asmIsEco(r) ? 'エコリユース' : '', r.quoteNo, r.note].join(' '));
+    const t = normalizeSearchText([r.target || '共通', r.frame, r.kind, r.item, _asmIsEco(r) ? 'エコリユース' : '', r.quoteNo, r.note].join(' '));
     return kws.every(k => t.includes(k));
   });
+}
+function asmSetTarget(v) { ASM.target = v; asmRenderInto(document.getElementById('bpt-table')); }
+function asmGoMachine(v) {
+  const t = _asmNormTarget(v);
+  if (t && !_asmInitialOf(t)) { showToast('機種は ' + ASM.initials.join('・') + ' で始まるコード（例 A85）で入力してください', true); return; }
+  asmSetTarget(t);
 }
 
 function asmRenderInto(el) {
@@ -66,7 +114,17 @@ function asmRenderInto(el) {
   const frames = [...new Set(ASM.rows.map(r => r.frame))];
   const chip = (f, label) => `<button class="btn btn-sm ${ASM.frame === f ? 'btn-primary' : 'btn-outline'}" style="padding:3px 10px;" onclick="ASM.frame='${_esc(f)}';asmRenderInto(document.getElementById('bpt-table'))">${_esc(label)}</button>`;
   const rows = _asmFiltered();
+  const T = ASM.target, isM = T && T !== '__c' && !ASM.initials.includes(T);
+  const cnt = t => ASM.rows.filter(r => r.status !== '廃止' && (t === '' ? !r.target : _asmInitialOf(r.target || '') === t)).length;
+  const tchip = (t, label) => `<button class="btn btn-sm ${T === t || (isM && _asmInitialOf(T) === t) ? 'btn-primary' : 'btn-outline'}" style="padding:3px 10px;" onclick="asmSetTarget('${_esc(t)}')">${_esc(label)}</button>`;
+  const machines = [...new Set(ASM.rows.map(r => r.target || ''))].filter(t => t && !ASM.initials.includes(t)).sort(_asmTargetCmp);
   let html = `<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:8px;">
+      <span style="font-size:12px;color:var(--text-sub);">機種：</span>${tchip('', 'すべて')}${tchip('__c', '共通 ' + cnt(''))}${ASM.initials.map(t => tchip(t, t + ' ' + cnt(t))).join('')}
+      <input type="text" list="asm-dl-machines" placeholder="機種コード（例 A85）" value="${_esc(isM ? T : '')}" onchange="asmGoMachine(this.value)" title="入力すると、その機種で使う単価（機種専用 → 頭文字 → 共通）を表示します" style="width:160px;padding:5px 9px;border:1px solid var(--border);border-radius:6px;font-size:12px;">
+      <datalist id="asm-dl-machines">${machines.map(m => `<option value="${_esc(m)}">`).join('')}</datalist>
+      <button class="btn btn-outline btn-sm" onclick="asmOpenCopy()" title="いまの単価を元に、頭文字・機種用の行をまとめて作ります">📋 頭文字・機種用をまとめて作成</button>
+    </div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:8px;">
       <span style="font-size:12px;color:var(--text-sub);">枠構成：</span>${chip('', 'すべて ' + ASM.rows.length)}${frames.map(f => chip(f, f)).join('')}
       <input type="text" placeholder="基板種別・見積No・備考で検索" value="${_esc(ASM.q)}" oninput="ASM.q=this.value;clearTimeout(window._asmT);window._asmT=setTimeout(()=>asmRenderInto(document.getElementById('bpt-table')),250)" style="flex:1;min-width:180px;padding:6px 10px;border:1px solid var(--border);border-radius:6px;font-size:12px;">
       <label style="font-size:12px;display:flex;gap:4px;align-items:center;color:#15803d;"><input type="checkbox" ${ASM.ecoOnly ? 'checked' : ''} onchange="ASM.ecoOnly=this.checked;asmRenderInto(document.getElementById('bpt-table'))"> ♻ エコリユースのある基板だけ</label>
@@ -75,25 +133,27 @@ function asmRenderInto(el) {
       <button class="btn btn-outline btn-sm" onclick="asmCsv()" style="color:#16a34a;border-color:#16a34a;">📥 CSV</button>
       <button class="btn btn-outline btn-sm" onclick="asmLoad(true)">↻</button>
     </div>
-    <div style="font-size:12px;color:var(--text-sub);margin-bottom:6px;">黄色の行＝<b>販売単価</b>（弊社の提出価格）／白の行＝<b>原価</b>（仕入単価）。単価の横の 📎 は、そのロット数の見積書（原価の行＝仕入見積書、販売単価の行＝サン電子提出見積書）。販売単価の下の小さな数字は 販売単価 − 原価（赤は逆ざや）。「-」は対象外、空欄は未設定。緑の <span style="background:#16a34a;color:#fff;border-radius:8px;padding:0 5px;">♻</span> はエコリユースの基板で発生する 解体費・ICT検査費・FCT検査費 で、その下の緑の行が エコリユース合計（組立費＋解体費＋ICT＋FCT）です。<b>金額を変えるときは変更理由と適用日が必須</b>です（履歴に残ります）。</div>`;
+    <div style="font-size:12px;color:var(--text-sub);margin-bottom:6px;">黄色の行＝<b>販売単価</b>（弊社の提出価格）／白の行＝<b>原価</b>（仕入単価）。単価の横の 📎 は、そのロット数の見積書（原価の行＝仕入見積書、販売単価の行＝サン電子提出見積書）。販売単価の下の小さな数字は 販売単価 − 原価（赤は逆ざや）。「-」は対象外、空欄は未設定。<b>機種の単価は 機種専用 → 頭文字 → 共通 の順</b>に、登録があるものを使います（薄い数字＝上位の単価を使用中）。緑の <span style="background:#16a34a;color:#fff;border-radius:8px;padding:0 5px;">♻</span> はエコリユースの基板で発生する 解体費・ICT検査費・FCT検査費 で、その下の緑の行が エコリユース合計（組立費＋解体費＋ICT＋FCT）です。<b>金額を変えるときは変更理由と適用日が必須</b>です（履歴に残ります）。</div>`;
   if (!rows.length) { el.innerHTML = html + '<div class="loading">該当なし</div>'; return; }
   const B = ASM.bands;
   html += `<div class="bpt-wrap"><table class="asm"><thead>
-    <tr><th rowspan="2">基板種別</th><th rowspan="2">区分</th><th rowspan="2">見本機</th><th colspan="6">数量帯別単価（生産台数）</th><th rowspan="2">中古基板<br>使用</th>
+    <tr><th rowspan="2">基板種別</th><th rowspan="2">区分</th><th rowspan="2">見本機</th><th colspan="6">数量帯別単価（生産台数）</th><th colspan="2">中古基板使用</th>
         <th rowspan="2">見積No</th><th rowspan="2">備考</th><th rowspan="2">添付資料</th><th rowspan="2">操作</th></tr>
-    <tr>${B.slice(1, 7).map(b => `<th>${_esc(b)}</th>`).join('')}</tr></thead><tbody>`;
-  let curFrame = null;
-  const sumRow = (frame, kind) => {
-    const g = ASM.rows.filter(x => x.frame === frame && x.kind === kind && x.status !== '廃止');
+    <tr>${B.slice(1, 7).map(b => `<th>${_esc(b)}</th>`).join('')}<th>ALL中古</th><th>D基板中古</th></tr></thead><tbody>`;
+  let curFrame = null, curSec = null;
+  const view = _asmView();
+  const sumRow = (sec, frame, kind) => {
+    const g = view.filter(v => v.sec === sec).map(v => v.r).filter(x => x.frame === frame && x.kind === kind && x.status !== '廃止');
     if (!g.some(_asmIsEco)) return '';
     const sum = key => B.map((_, i) => { const v = g.map(x => x[key][i]).filter(_asmIsNum); return v.length ? Math.round(v.reduce((a, b) => a + b, 0) * 100) / 100 : ''; });
     const c = sum('cost'), sl = sum('sale');
     return `<tr class="asm-sum"><td rowspan="2" style="font-size:11px;">♻ エコリユース合計<br><span style="font-weight:400;">${_esc(g.map(x => x.item || '組立費').join('＋'))}</span></td><td>原価</td>${c.map(v => `<td class="num">${_asmV(v)}</td>`).join('')}<td colspan="4" rowspan="2"></td></tr>
       <tr class="asm-sum sale"><td>販売単価</td>${sl.map((v, i) => { const d = _asmIsNum(v) && _asmIsNum(c[i]) ? Math.round((v - c[i]) * 100) / 100 : null; return `<td class="num v">${_asmV(v)}${d === null ? '' : `<span class="asm-p ${d < 0 ? 'asm-bad' : 'asm-ok'}">${d < 0 ? '⚠ ' : '+'}${d.toLocaleString('ja-JP', { maximumFractionDigits: 2 })}</span>`}</td>`; }).join('')}</tr>`;
   };
-  rows.forEach((r, ri) => {
-    if (r.frame !== curFrame) { curFrame = r.frame; html += `<tr class="asm-frame"><td colspan="14">${_esc(r.frame)}</td></tr>`; }
-    const off = r.status === '廃止' ? ' asm-off' : '';
+  rows.forEach(({ r, sec, fb }, ri) => {
+    if (sec !== curSec) { curSec = sec; curFrame = null; html += `<tr class="asm-tgt"><td colspan="15">${_esc(_asmTargetLabel(sec))}</td></tr>`; }
+    if (r.frame !== curFrame) { curFrame = r.frame; html += `<tr class="asm-frame"><td colspan="15">${_esc(sec ? sec + '　' : '')}${_esc(r.frame)}</td></tr>`; }
+    const off = r.status === '廃止' ? ' asm-off' : fb ? ' asm-fb' : '';
     const clip = (kind, i) => {
       const d = r.bandDocs && r.bandDocs[kind] && r.bandDocs[kind][i];
       return d ? ` <a href="${_esc(d.url)}" target="_blank" style="text-decoration:none;" title="${_esc(kind)}（${_esc(B[i])}）：${_esc(d.name)}（${_esc(d.date)}）${d.count > 1 ? ' ほか' + (d.count - 1) + '版' : ''}">📎</a>` : '';
@@ -104,17 +164,17 @@ function asmRenderInto(el) {
       return `<td class="num v">${_asmV(s)}${clip('提出見積書', i)}${d === null ? '' : `<span class="asm-p ${d < 0 ? 'asm-bad' : 'asm-ok'}">${d < 0 ? '⚠ ' : '+'}${d.toLocaleString('ja-JP', { maximumFractionDigits: 2 })}</span>`}</td>`;
     };
     const docs = ASM.docKinds.filter(k => r.docs && r.docs[k]).map(k => `<div style="white-space:nowrap;"><a href="${_esc(r.docs[k].url)}" target="_blank" title="${_esc(r.docs[k].name)}（${_esc(r.docs[k].date)}）">📎 ${_esc(k)}</a>${r.docs[k].count > 1 ? ` <span class="pt-muted">(${r.docs[k].count}版)</span>` : ''}</div>`).join('') || '<span class="pt-muted">—</span>';
-    html += `<tr class="asm-cost${off}"><td class="asm-kind${_asmIsEco(r) ? ' asm-eco' : ''}" rowspan="2">${_asmIsEco(r) ? `<span style="font-weight:400;font-size:11px;color:#475569;">${_esc(r.kind)}</span><br><span class="asm-item">♻ ${_esc(r.item)}</span>` : _esc(r.kind)}${r.status === '廃止' ? ' <span class="bpt-tag warn">廃止</span>' : ''}</td><td>原価</td>${r.cost.map((v, i) => `<td class="num">${_asmV(v)}${clip('仕入見積書', i)}</td>`).join('')}
+    html += `<tr class="asm-cost${off}"><td class="asm-kind${_asmIsEco(r) ? ' asm-eco' : ''}" rowspan="2">${_asmIsEco(r) ? `<span style="font-weight:400;font-size:11px;color:#475569;">${_esc(r.kind)}</span><br><span class="asm-item">♻ ${_esc(r.item)}</span>` : _esc(r.kind)}${r.status === '廃止' ? ' <span class="bpt-tag warn">廃止</span>' : ''}${fb ? `<br><span class="asm-src">${_esc(r.target || '共通')}の単価</span>` : ''}</td><td>原価</td>${r.cost.map((v, i) => `<td class="num">${_asmV(v)}${clip('仕入見積書', i)}</td>`).join('')}
         <td rowspan="2" style="white-space:nowrap;">${_esc(r.quoteNo)}</td><td rowspan="2" style="max-width:220px;font-size:11px;">${_esc(r.note)}</td>
         <td rowspan="2" style="font-size:11.5px;">${docs}</td>
-        <td rowspan="2"><div class="bpt-ops">
+        <td rowspan="2"><div class="bpt-ops">${fb ? `<button class="btn btn-primary btn-sm" title="この単価を元に ${_esc(sec)} 用の単価を登録します" onclick="asmOpenEdit(null,{copyFrom:'${_esc(r.id)}',target:'${_esc(sec)}'})">＋ ${_esc(sec)}用を登録</button>` : `
           <button class="btn btn-outline btn-sm" onclick="asmOpenEdit('${_esc(r.id)}')">✏️ 編集</button>
           <button class="btn btn-outline btn-sm" onclick="asmOpenHistory('${_esc(r.id)}')">📜 履歴 ${r.histCount || 0}</button>
           <button class="btn btn-outline btn-sm" onclick="asmOpenDocs('${_esc(r.id)}')">📎</button>
-          ${_asmIsEco(r) ? '' : `<button class="btn btn-outline btn-sm" style="color:#15803d;border-color:#16a34a;" title="この基板のエコリユース費用（解体費・ICT検査費・FCT検査費）を追加" onclick="asmOpenEdit(null,{frame:'${_esc(r.frame)}',kind:'${_esc(r.kind)}',item:'解体費'})">♻ 追加</button>`}</div></td></tr>
-      <tr class="asm-sale${off}"><td style="background:#fef9c3;font-weight:700;">販売単価</td>${r.sale.map((v, i) => saleCell(i)).join('')}</tr>`;
+          ${_asmIsEco(r) ? '' : `<button class="btn btn-outline btn-sm" style="color:#15803d;border-color:#16a34a;" title="この基板のエコリユース費用（解体費・ICT検査費・FCT検査費）を追加" onclick="asmOpenEdit(null,{frame:'${_esc(r.frame)}',kind:'${_esc(r.kind)}',item:'解体費',target:'${_esc(r.target || '')}'})">♻ 追加</button>`}`}</div></td></tr>
+      <tr class="asm-sale${off}"><td style="background:#fef9c3;font-weight:700;white-space:nowrap;">販売単価</td>${r.sale.map((v, i) => saleCell(i)).join('')}</tr>`;
     const nx = rows[ri + 1];
-    if (!nx || nx.frame !== r.frame || nx.kind !== r.kind) html += sumRow(r.frame, r.kind);
+    if (!nx || nx.sec !== sec || nx.r.frame !== r.frame || nx.r.kind !== r.kind) html += sumRow(sec, r.frame, r.kind);
   });
   el.innerHTML = html + '</tbody></table></div>';
 }
@@ -122,14 +182,20 @@ function asmRenderInto(el) {
 // ── 追加・編集 ──
 function asmOpenEdit(id, preset) {
   const r = id ? ASM.rows.find(x => x.id === id) : null;
-  const pr = preset || {};
+  const pr = Object.assign({}, preset || {});
   if (id && !r) return;
-  const B = ASM.bands.length ? ASM.bands : ['見本機', '1～1,000', '1,001～2,500', '2,501～3,500', '3,501～5,000', '5,001～10,000', '10,001～', '中古基板使用'];
+  const src = pr.copyFrom ? ASM.rows.find(x => x.id === pr.copyFrom) : null;   // 共通・頭文字の単価を元に新しく作る
+  if (src) Object.assign(pr, { frame: src.frame, kind: src.kind, item: src.item || '組立費', cost: src.cost, sale: src.sale, note: src.note });
+  const target0 = r ? (r.target || '') : pr.target != null ? pr.target : (ASM.target === '__c' ? '' : ASM.target);
+  const B = ASM.bands.length ? ASM.bands : ASM_BANDS0;
   ASM.edit = { id, orig: r ? { cost: r.cost.slice(), sale: r.sale.slice() } : null };
   const inp = (pfx, i, v) => `<input id="asm-${pfx}-${i}" value="${_esc(v === '' || v == null ? '' : v)}" placeholder="${i === 0 ? '-' : ''}" oninput="asmEditUpdate()">`;
   const frames = [...new Set(ASM.rows.map(x => x.frame))];
   const item0 = r ? (r.item || '組立費') : (pr.item || '組立費');
-  bptModal((r ? '✏️ 編集 — ' + r.frame + ' × ' + r.kind + '（' + item0 + '）' : (pr.item && pr.item !== '組立費' ? '♻ エコリユース費用を追加' : '＋ 組立費を追加')), `
+  bptModal((r ? '✏️ 編集 — ' + _asmTargetLabel(r.target || '') + '：' + r.frame + ' × ' + r.kind + '（' + item0 + '）' : (pr.item && pr.item !== '組立費' ? '♻ エコリユース費用を追加' : '＋ 組立費を追加')), `
+    <datalist id="asm-dl-targets">${ASM.initials.map(t => `<option value="${_esc(t)}">${_esc(t)} で始まる機種すべて</option>`).join('')}</datalist>
+    <div class="bpt-f" style="margin-bottom:10px;"><label>対象機種（空欄＝共通 ／ 頭文字 ${_esc(ASM.initials.join('・'))} ＝その頭文字の機種すべて ／ A85 など＝その機種だけ）</label><input id="asm-target" list="asm-dl-targets" placeholder="空欄＝共通" value="${_esc(target0)}"></div>
+    ${src ? `<div style="font-size:12px;color:#0f766e;margin-bottom:8px;">${_esc(src.target || '共通')}の単価を入れてあります。${_esc(target0)} 用の金額に直して保存してください。</div>` : ''}
     <datalist id="asm-dl-frames">${frames.map(f => `<option value="${_esc(f)}">`).join('')}</datalist>
     <div class="bpt-grid">
       <div class="bpt-f"><label>枠構成 *（例: PFK25）</label><input id="asm-frame" list="asm-dl-frames" value="${_esc(r ? r.frame : (pr.frame || ASM.frame || ''))}"></div>
@@ -139,14 +205,14 @@ function asmOpenEdit(id, preset) {
     <div class="bpt-sec">単価（円）　数値・「-」（対象外）・空欄（未設定）。全数量帯で一律の単価は、すべての数量帯に同じ値を入れてください</div>
     <div class="asm-bands">
       <div></div>${B.map(b => `<div class="h">${_esc(b)}</div>`).join('')}
-      <div class="h" style="text-align:left;">原価</div>${B.map((b, i) => inp('c', i, r ? r.cost[i] : '')).join('')}
-      <div class="h" style="text-align:left;background:#fef9c3;">販売単価</div>${B.map((b, i) => `<div class="sale">${inp('s', i, r ? r.sale[i] : '')}</div>`).join('')}
+      <div class="h" style="text-align:left;">原価</div>${B.map((b, i) => inp('c', i, r ? r.cost[i] : (pr.cost || [])[i])).join('')}
+      <div class="h" style="text-align:left;background:#fef9c3;">販売単価</div>${B.map((b, i) => `<div class="sale">${inp('s', i, r ? r.sale[i] : (pr.sale || [])[i])}</div>`).join('')}
     </div>
     <div style="margin-top:6px;"><button class="btn btn-outline btn-sm" type="button" onclick="asmFillBands()" title="1～1,000 の値を 1,001～ 以降の空欄にコピーします">1～1,000 の単価を他の数量帯の空欄にコピー</button></div>
     <div class="bpt-grid" style="margin-top:10px;">
       <div class="bpt-f"><label>見積No</label><input id="asm-quote" value="${_esc(r ? r.quoteNo : '')}"></div>
       <div class="bpt-f"><label>状態</label><select id="asm-status">${['現行', '廃止'].map(s => `<option${r && r.status === s ? ' selected' : ''}>${s}</option>`).join('')}</select></div>
-      <div class="bpt-f full"><label>備考</label><input id="asm-note" value="${_esc(r ? r.note : '')}"></div>
+      <div class="bpt-f full"><label>備考</label><input id="asm-note" value="${_esc(r ? r.note : (pr.note || ''))}"></div>
     </div>
     <div class="bpt-must" id="asm-must" style="display:none;margin-top:10px;">
       <h4>金額の変更があります（変更理由と適用日が必須・履歴に残ります）</h4>
@@ -164,7 +230,7 @@ function asmOpenEdit(id, preset) {
     <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:16px;">
       <button class="btn btn-outline" onclick="bptClose()">キャンセル</button>
       <button class="btn btn-primary" id="asm-save-btn" onclick="asmSave()">💾 保存</button>
-    </div>`, 900);
+    </div>`, 980);
   asmEditUpdate();
 }
 function _asmParse(s) {
@@ -175,7 +241,7 @@ function _asmParse(s) {
   return isNaN(n) ? NaN : Math.round(n * 100) / 100;
 }
 function _asmRead() {
-  const n = (ASM.bands.length || 8), g = (p, i) => _asmParse((document.getElementById('asm-' + p + '-' + i) || {}).value);
+  const n = (ASM.bands.length || 9), g = (p, i) => _asmParse((document.getElementById('asm-' + p + '-' + i) || {}).value);
   return { cost: Array.from({ length: n }, (_, i) => g('c', i)), sale: Array.from({ length: n }, (_, i) => g('s', i)) };
 }
 function asmFillBands() {
@@ -200,6 +266,8 @@ async function asmSave() {
   const E = ASM.edit; if (!E) return;
   const frame = document.getElementById('asm-frame').value.trim(), kind = document.getElementById('asm-kind').value.trim();
   if (!frame || !kind) { showToast('枠構成と基板種別を入力してください', true); return; }
+  const target = _asmNormTarget(document.getElementById('asm-target').value);
+  if (target && !_asmInitialOf(target)) { showToast('対象機種は 空欄（共通）・頭文字（' + ASM.initials.join('・') + '）・機種コード（例 A85）で入力してください', true); return; }
   const v = _asmRead();
   if (v.cost.concat(v.sale).some(x => Number.isNaN(x))) { showToast('単価は数値か「-」で入力してください', true); return; }
   const reason = (document.getElementById('asm-reason') || {}).value || '', date = (document.getElementById('asm-date') || {}).value || '';
@@ -213,7 +281,7 @@ async function asmSave() {
   const big = files.find(x => x.file.size > 15 * 1024 * 1024);
   if (big) { showToast(big.file.name + ' は15MBを超えています', true); return; }
   const btn = document.getElementById('asm-save-btn'); btn.disabled = true; btn.textContent = '保存中…';
-  _bptApi('asmSave', { id: E.id, frame, kind, item: document.getElementById('asm-item').value, cost: v.cost, sale: v.sale, quoteNo: document.getElementById('asm-quote').value.trim(),
+  _bptApi('asmSave', { id: E.id, target, frame, kind, item: document.getElementById('asm-item').value, cost: v.cost, sale: v.sale, quoteNo: document.getElementById('asm-quote').value.trim(),
     note: document.getElementById('asm-note').value.trim(), status: document.getElementById('asm-status').value, reason: reason.trim(), date: date.replace(/-/g, '/') }, async res => {
     let failed = 0;
     for (const x of files) {
@@ -227,10 +295,39 @@ async function asmSave() {
   }, () => { btn.disabled = false; btn.textContent = '💾 保存'; });
 }
 
+// ── 頭文字・機種用をまとめて作成 ──
+function asmOpenCopy() {
+  const t0 = ASM.target && ASM.target !== '__c' ? ASM.target : '';
+  bptModal('📋 頭文字・機種用の組立費をまとめて作成', `
+    <div style="font-size:13px;line-height:1.7;margin-bottom:10px;">いまの単価を複製して、頭文字・機種用の行を作ります。作成後に、提出した見積書の金額に直してください。<br>すでに登録がある組み合わせと、単価が1つも無い行は作りません。元の単価は変わりません。</div>
+    <datalist id="asm-dl-targets">${ASM.initials.map(t => `<option value="${_esc(t)}">${_esc(t)} で始まる機種すべて</option>`).join('')}</datalist>
+    <div class="bpt-f"><label>作成する対象 *（頭文字 ${_esc(ASM.initials.join('・'))} または 機種コード 例 A85）</label><input id="asm-cp-target" list="asm-dl-targets" value="${_esc(t0)}" oninput="asmCopyDefaults()"></div>
+    <div class="bpt-f" style="margin-top:10px;"><label>枠構成 *（NA・E は SFK、A・D・C は PFK を最初に選んであります。違うときは直してください）</label>
+      <div style="display:flex;flex-wrap:wrap;gap:6px 16px;font-size:13px;">${[...new Set(ASM.rows.map(r => r.frame))].map(f => `<label style="display:flex;gap:4px;align-items:center;font-weight:400;color:inherit;"><input type="checkbox" class="asm-cp-frame" value="${_esc(f)}" style="width:auto;"> ${_esc(f)}</label>`).join('')}</div></div>
+    <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:16px;"><button class="btn btn-outline" onclick="bptClose()">キャンセル</button><button class="btn btn-primary" id="asm-cp-btn" onclick="asmCopyRun()">作成</button></div>`, 680);
+  asmCopyDefaults();
+}
+function asmCopyDefaults() {
+  const ini = _asmInitialOf(_asmNormTarget(document.getElementById('asm-cp-target').value));
+  const pre = !ini ? '' : /^(NA|E)$/.test(ini) ? 'SFK' : /^(A|C|D)$/.test(ini) ? 'PFK' : '';
+  document.querySelectorAll('.asm-cp-frame').forEach(c => { c.checked = ASM.frame ? c.value === ASM.frame : !!pre && c.value.startsWith(pre); });
+}
+function asmCopyRun() {
+  const target = _asmNormTarget(document.getElementById('asm-cp-target').value);
+  const frames = [...document.querySelectorAll('.asm-cp-frame:checked')].map(c => c.value);
+  if (!target || !_asmInitialOf(target)) { showToast('頭文字（' + ASM.initials.join('・') + '）か機種コード（例 A85）を入力してください', true); return; }
+  if (!frames.length) { showToast('枠構成を選んでください', true); return; }
+  const btn = document.getElementById('asm-cp-btn'); btn.disabled = true; btn.textContent = '作成中…';
+  _bptApi('asmCopyTarget', { target, frames }, res => {
+    showToast(`${target} 用を ${res.created} 件作成しました` + (res.skipped ? `（登録済み ${res.skipped} 件はそのまま）` : ''));
+    bptClose(); ASM.target = target; asmLoad(true);
+  }, () => { btn.disabled = false; btn.textContent = '作成'; });
+}
+
 // ── 履歴 ──
 function asmOpenHistory(id) {
   const r = ASM.rows.find(x => x.id === id); if (!r) return;
-  bptModal('📜 変更履歴 — ' + r.frame + ' × ' + r.kind + (_asmIsEco(r) ? '（' + r.item + '）' : ''), '<div class="loading"><div class="spinner"></div></div>', 860);
+  bptModal('📜 変更履歴 — ' + _asmTargetLabel(r.target || '') + '：' + r.frame + ' × ' + r.kind + (_asmIsEco(r) ? '（' + r.item + '）' : ''), '<div class="loading"><div class="spinner"></div></div>', 860);
   _bptApi('asmHistory', { id }, res => {
     bptSetBody(!res.rows.length ? '<div class="loading">変更履歴はまだありません</div>' :
       `<table class="bpt-h"><thead><tr><th>適用日</th><th>項目</th><th>変更前</th><th>変更後</th><th>差額</th><th>理由</th><th>入力者</th><th>登録日時</th></tr></thead><tbody>` +
@@ -243,7 +340,7 @@ function asmOpenHistory(id) {
 function asmOpenDocs(id) {
   const r = ASM.rows.find(x => x.id === id); if (!r) return;
   ASM.docsId = id;
-  bptModal('📎 添付資料 — ' + r.frame + ' × ' + r.kind + (_asmIsEco(r) ? '（' + r.item + '）' : ''), '<div class="loading"><div class="spinner"></div></div>', 900);
+  bptModal('📎 添付資料 — ' + _asmTargetLabel(r.target || '') + '：' + r.frame + ' × ' + r.kind + (_asmIsEco(r) ? '（' + r.item + '）' : ''), '<div class="loading"><div class="spinner"></div></div>', 900);
   asmDocsReload();
 }
 function asmDocsReload() {
@@ -290,10 +387,10 @@ function asmDocDelete(docId) {
 function asmCsv() {
   const B = ASM.bands;
   const rows = [];
-  _asmFiltered().forEach(r => {
-    rows.push([r.frame, r.kind, r.item || '組立費', '原価'].concat(r.cost, [r.quoteNo, r.note, r.status]));
-    rows.push([r.frame, r.kind, r.item || '組立費', '販売単価'].concat(r.sale, [r.quoteNo, r.note, r.status]));
+  _asmFiltered().forEach(({ r, sec }) => {
+    rows.push([sec || '共通', r.target || '共通', r.frame, r.kind, r.item || '組立費', '原価'].concat(r.cost, [r.quoteNo, r.note, r.status]));
+    rows.push([sec || '共通', r.target || '共通', r.frame, r.kind, r.item || '組立費', '販売単価'].concat(r.sale, [r.quoteNo, r.note, r.status]));
   });
-  _downloadCsv('組立費マスタ_' + _today() + '.csv', ['枠構成', '基板種別', '費目', '区分'].concat(B, ['見積No', '備考', '状態']), rows);
+  _downloadCsv('組立費マスタ_' + _today() + '.csv', ['対象機種', '単価の登録元', '枠構成', '基板種別', '費目', '区分'].concat(B, ['見積No', '備考', '状態']), rows);
 }
 </script>
