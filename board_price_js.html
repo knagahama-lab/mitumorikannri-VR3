@@ -161,11 +161,21 @@ const _bptDocLabel = k => (BPT_DOC_KINDS.find(x => x.k === k) || { label: k }).l
 /** 一覧の「添付資料」列：区分ごとの最新へのリンク */
 function _bptDocsCell(r) {
   const d = r.docs || { '実装費': r.docMount, 'PCB': r.docPcb };
-  const items = BPT_DOC_KINDS.filter(x => d[x.k]).map(x => {
+  const items = BPT_DOC_KINDS.filter(x => d[x.k] && x.group !== 'サン電子提出見積書').map(x => {
     const o = d[x.k];
     return `<div style="white-space:nowrap;"><a href="${_esc(o.url)}" target="_blank" title="${_esc(x.label)}：${_esc(o.name)}（${_esc(o.date)}）">📎 ${_esc(x.short)}</a>${o.count > 1 ? ` <span class="pt-muted">(${o.count}版)</span>` : ''}</div>`;
   });
   return items.length ? `<div style="font-size:11.5px;line-height:1.6;">${items.join('')}</div>` : '<span class="pt-muted">—</span>';
+}
+/** 「弊社見積書」列：手動で付けたもの、なければ登録済みの見積書から自動（64_board_price_quote_links.gs） */
+function _bptQuoteCell(r, kind) {
+  const o = (r.docs || {})[kind];
+  if (!o) return `<button class="btn btn-outline btn-sm" style="font-size:11px;color:#94a3b8;" title="見積書を選ぶ・添付する" onclick="bptOpenDocs('${_esc(r.id)}')">未登録</button>`;
+  const manual = !o.source, text = o.source === 'master' ? '見積書' : o.name;
+  const sub = manual ? '手動で設定' : o.source === 'master' ? '価格マスタのリンク' : o.date;
+  const warn = o.source === 'quote' && !o.match
+    ? `<div style="color:#b45309;font-weight:700;" title="この見積書の単価は、基板価格表の売価と違います">⚠️ 単価違い${o.price != null ? ' ' + _bptYen(o.price) : ''}</div>` : '';
+  return `<div style="font-size:11.5px;line-height:1.5;white-space:nowrap;"><a href="${_esc(o.url)}" target="_blank" style="color:#1d4ed8;" title="${_esc(o.name)}">📄 ${_esc(text.length > 20 ? text.slice(0, 19) + '…' : text)}</a><div class="pt-muted">${_esc(sub || '')}</div>${warn}</div>`;
 }
 function _bptRow(id) { return BPT.rows.find(r => r.id === id); }
 
@@ -273,7 +283,7 @@ function _bptFiltered() {
 
 function _bptLimitCell(r) {
   const c = r.calc;
-  if (c.profit === null) return '<span class="pt-muted">原価未入力</span>';
+  if (c.profit == null) return '<span class="pt-muted">原価未入力</span>';
   const names = { mountCost: '実装費原価', matCost: '仕掛原価', pcbPrice: 'PCB単価' };
   const head = c.inverted
     ? `<div class="bpt-bad">⚠️ 逆ざや ${_bptYen(c.profit)}</div>`
@@ -327,11 +337,12 @@ function bptRender() {
     <tr><th rowspan="2">基板名</th><th colspan="2">実装費</th><th colspan="2">仕掛</th><th rowspan="2">管理費</th><th rowspan="2">利益<br><small>(見積記載)</small></th><th rowspan="2">値引き</th>
         <th rowspan="2" class="pt-cur">合計金額<br><small>(自動)</small></th><th rowspan="2" class="pt-cur">実利益<br><small>(自動)</small></th><th rowspan="2">実利益率</th><th rowspan="2">逆ざやライン<br><small>（原価がここまで上がると利益0）</small></th>
         <th colspan="6" style="background:#ecfeff;">PCB</th>
+        <th colspan="2" style="background:#fef9c3;">弊社見積書</th>
         <th rowspan="2">添付資料</th><th rowspan="2">最終改定</th><th rowspan="2">操作</th></tr>
-    <tr><th>売値</th><th>原価</th><th>単価</th><th>原価</th><th>原価</th><th>売値</th><th>利益<br><small>(見積記載)</small></th><th>値引き</th><th class="pt-cur">売価<br><small>(自動)</small></th><th class="pt-cur">実利益<br><small>(自動)</small></th></tr></thead><tbody>`;
+    <tr><th>売値</th><th>原価</th><th>単価</th><th>原価</th><th>原価</th><th>売値</th><th>利益<br><small>(見積記載)</small></th><th>値引き</th><th class="pt-cur">売価<br><small>(自動)</small></th><th class="pt-cur">実利益<br><small>(自動)</small></th><th>仕掛</th><th>PCB</th></tr></thead><tbody>`;
   rows.forEach(r => {
     const v = r.values, c = r.calc;
-    const profitCls = c.profit === null ? '' : c.inverted ? 'bpt-bad' : '';
+    const profitCls = c.profit == null ? '' : c.inverted ? 'bpt-bad' : '';
     html += `<tr class="${c.inverted ? 'bpt-inv' : ''}">
       <td class="name" title="${_esc(r.remarks)}">${_esc(r.name)}${r.pendingRequests ? ` <span class="bpt-tag warn" title="依頼中（未反映）の履歴があります">依頼中${r.pendingRequests}</span>` : ''}</td>
       <td class="num">${_bptNum(v.mountSale)}</td><td class="num">${_bptNum(v.mountCost)}</td>
@@ -339,13 +350,14 @@ function bptRender() {
       <td class="num">${_bptNum(v.mgmtFee)}</td>
       <td class="num">${_bptNum(v.quoteProfit)}</td>
       <td class="num">${_bptNum(v.discount)}</td>
-      <td class="num pt-cur">${c.total === null ? '' : _bptNum(c.total)}</td>
-      <td class="num calc ${profitCls}">${c.profit === null ? '<span class="pt-muted">—</span>' : _bptNum(c.profit)}</td>
-      <td class="num calc ${profitCls}">${c.rate === null ? '<span class="pt-muted">—</span>' : c.rate + '%'}</td>
+      <td class="num pt-cur">${c.total == null ? '' : _bptNum(c.total)}</td>
+      <td class="num calc ${profitCls}">${c.profit == null ? '<span class="pt-muted">—</span>' : _bptNum(c.profit)}</td>
+      <td class="num calc ${profitCls}">${c.rate == null ? '<span class="pt-muted">—</span>' : c.rate + '%'}</td>
       <td class="calc">${_bptLimitCell(r)}</td>
       <td class="num">${_bptNum(v.pcbPrice)}</td><td class="num">${_bptNum(v.pcbSale)}</td><td class="num">${_bptNum(v.pcbProfit)}</td><td class="num">${_bptNum(v.pcbDiscount)}</td>
       <td class="num pt-cur">${c.pcbTotal == null ? '' : _bptNum(c.pcbTotal)}</td>
       <td class="num calc ${c.pcbInverted ? 'bpt-bad' : ''}">${c.pcbProfit == null ? '<span class="pt-muted">—</span>' : _bptNum(c.pcbProfit)}${c.pcbInverted ? ' ⚠️' : ''}</td>
+      <td>${_bptQuoteCell(r, '提出見積_仕掛')}</td><td>${_bptQuoteCell(r, '提出見積_PCB')}</td>
       <td>${_bptDocsCell(r)}</td>
       <td style="font-size:11px;">${_esc(r.lastRevision || '—')}</td>
       <td><div class="bpt-ops">
@@ -455,11 +467,11 @@ function bptEditUpdate() {
   const pv = document.getElementById('bpt-preview');
   if (pv) {
     pv.className = 'bpt-prev' + (c.inverted ? ' inv' : '');
-    if (c.total === null) pv.innerHTML = '<span class="pt-muted">売価（仕掛単価・実装費・管理費・利益）を入力すると合計金額が出ます</span>';
+    if (c.total == null) pv.innerHTML = '<span class="pt-muted">売価（仕掛単価・実装費・管理費・利益）を入力すると合計金額が出ます</span>';
     else {
-      const lim = c.profit === null ? '' : c.costKeys.filter(k => vals[k] != null).map(k => `${names[k]}が ${_bptYen(c.limits[k])} を超えると逆ざや`).join(' ／ ');
-      pv.innerHTML = `合計金額 <b>${_bptYen(c.total)}</b> ／ 原価 <b>${c.cost === null ? '未入力' : _bptYen(c.cost)}</b> ／ 実利益 <b class="${c.inverted ? 'bpt-bad' : ''}">${c.profit === null ? '—' : _bptYen(c.profit)}</b>${c.rate !== null ? `（実利益率 ${c.rate}%）` : ''}`
-        + (c.profit === null ? '' : c.inverted ? `<div class="bpt-bad">⚠️ 逆ざやです（原価が売値を ${_bptYen(-c.profit)} 上回っています）</div>` : `<div class="bpt-ok">✅ 利益あり。${lim}</div>`)
+      const lim = c.profit == null ? '' : c.costKeys.filter(k => vals[k] != null).map(k => `${names[k]}が ${_bptYen(c.limits[k])} を超えると逆ざや`).join(' ／ ');
+      pv.innerHTML = `合計金額 <b>${_bptYen(c.total)}</b> ／ 原価 <b>${c.cost == null ? '未入力' : _bptYen(c.cost)}</b> ／ 実利益 <b class="${c.inverted ? 'bpt-bad' : ''}">${c.profit == null ? '—' : _bptYen(c.profit)}</b>${c.rate != null ? `（実利益率 ${c.rate}%）` : ''}`
+        + (c.profit == null ? '' : c.inverted ? `<div class="bpt-bad">⚠️ 逆ざやです（原価が売値を ${_bptYen(-c.profit)} 上回っています）</div>` : `<div class="bpt-ok">✅ 利益あり。${lim}</div>`)
         + (c.pcbTotal == null ? '' : `<div style="margin-top:4px;">PCB：売価 <b>${_bptYen(c.pcbTotal)}</b> ／ 原価 <b>${vals.pcbPrice == null ? '未入力' : _bptYen(vals.pcbPrice)}</b> ／ 実利益 <b class="${c.pcbInverted ? 'bpt-bad' : ''}">${c.pcbProfit == null ? '—' : _bptYen(c.pcbProfit)}</b>${c.pcbInverted ? ' ⚠️逆ざや' : ''}</div>`)
     }
   }
@@ -523,8 +535,8 @@ function bptHistRender() {
   const tabs = [['all', 'すべて'], ['価格改定', '価格改定'], ['原価更新', '原価更新'], ['pend', '🟡 依頼中']];
   const list = H.rows.filter(h => H.tab === 'all' ? true : H.tab === 'pend' ? h.status === '依頼中（未反映）' : h.kind === H.tab);
   const c = row.calc;
-  const cur = `現在: 合計金額 <b>${_bptYen(c.total)}</b> ／ 実利益 <b class="${c.inverted ? 'bpt-bad' : ''}">${c.profit === null ? '—' : _bptYen(c.profit)}</b>${c.rate != null ? `（${c.rate}%）` : ''}`
-    + (c.profit !== null ? (c.inverted ? ' <span class="bpt-bad">⚠️ 逆ざや</span>' : ` ／ 原価合計が +${_bptYen(c.profit)}（${c.headroomRate == null ? '—' : c.headroomRate + '%'}）上がると逆ざや`) : '');
+  const cur = `現在: 合計金額 <b>${_bptYen(c.total)}</b> ／ 実利益 <b class="${c.inverted ? 'bpt-bad' : ''}">${c.profit == null ? '—' : _bptYen(c.profit)}</b>${c.rate != null ? `（${c.rate}%）` : ''}`
+    + (c.profit != null ? (c.inverted ? ' <span class="bpt-bad">⚠️ 逆ざや</span>' : ` ／ 原価合計が +${_bptYen(c.profit)}（${c.headroomRate == null ? '—' : c.headroomRate + '%'}）上がると逆ざや`) : '');
   let html = `<div class="bpt-prev${c.inverted ? ' inv' : ''}" style="margin-bottom:10px;">${cur}</div>
     <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:10px;">
       ${tabs.map(([k, l]) => `<button class="btn btn-sm ${H.tab === k ? 'btn-primary' : 'btn-outline'}" onclick="BPT.hist.tab='${k}';bptHistRender()">${l}</button>`).join('')}
@@ -597,7 +609,7 @@ function bptHAddSim() {
   const trial = Object.assign({}, row.values, { [key]: av });
   const c = _bptCalc(trial, BPT.includePcb);
   el.className = 'bpt-prev' + (c.inverted ? ' inv' : '');
-  el.innerHTML = c.profit === null ? '<span class="pt-muted">原価が未入力のため試算できません</span>'
+  el.innerHTML = c.profit == null ? '<span class="pt-muted">原価が未入力のため試算できません</span>'
     : c.inverted ? `<span class="bpt-bad">⚠️ この金額だと逆ざやです（実利益 ${_bptYen(c.profit)}）</span>`
     : `<span class="bpt-ok">この金額でも実利益 ${_bptYen(c.profit)}（${c.rate}%）で逆ざやにはなりません</span>${c.limits[key] != null ? `　／ ${_bptField(key).label}の逆ざやライン ${_bptYen(c.limits[key])}` : ''}`;
 }
@@ -660,6 +672,14 @@ function bptDocsReload() {
           <td style="font-size:11px;">${_esc(d.user)}</td><td style="font-size:11px;white-space:nowrap;">${_esc(d.at)}</td>
           <td><button class="btn btn-outline btn-sm" title="一覧から外す（Drive上のファイルは残ります）" onclick="bptDocDelete('${_esc(d.id)}')">リンク削除</button></td></tr>`).join('') + '</tbody></table>';
     }
+    const qs = res.quotes || [];
+    html += `<div class="bpt-sec">📄 この基板が明細にある弊社見積書（見積書一覧から）</div>
+      <div style="font-size:12px;color:var(--text-sub);margin-bottom:6px;">ふだんは自動で選ばれます（売価と同じ単価の最新の見積書が優先）。別の見積書にしたいときだけ「これにする」を押してください。元に戻すには上の一覧で「リンク削除」。</div>`;
+    html += !qs.length ? '<div class="loading">該当する見積書がありません</div>'
+      : `<table class="bpt-h"><thead><tr><th>区分</th><th>見積No</th><th>見積日</th><th>品名</th><th>単価</th><th></th></tr></thead><tbody>` + qs.map(q => `<tr>
+          <td>${_esc(q.kind.replace('提出見積_', ''))}</td><td style="white-space:nowrap;"><a href="${_esc(q.url)}" target="_blank" style="color:#1d4ed8;">📄 ${_esc(q.quoteNo || '番号なし')}</a></td>
+          <td style="white-space:nowrap;">${_esc(q.date)}</td><td>${_esc(q.item)}</td><td class="r">${_bptYen(q.price)}${q.match ? ' <span class="bpt-ok">一致</span>' : ''}</td>
+          <td><button class="btn btn-outline btn-sm" onclick="bptDocLink('${_esc(q.mgmtId)}','${_esc(q.kind)}')">これにする</button></td></tr>`).join('') + '</tbody></table>';
     bptSetBody(html);
   });
 }
@@ -675,6 +695,10 @@ async function bptDocUpload() {
       showToast('添付しました'); bptDocsReload(); bptLoad();
     }, () => { btn.disabled = false; btn.textContent = 'アップロード'; });
   } catch (err) { showToast(err.message, true); btn.disabled = false; btn.textContent = 'アップロード'; }
+}
+function bptDocLink(mgmtId, kind) {
+  const D = BPT.docs; if (!D) return;
+  _bptApi('boardPriceDocLink', { boardId: D.boardId, mgmtId, kind }, () => { showToast('見積書を設定しました'); bptDocsReload(); bptLoad(); });
 }
 function bptDocDelete(id) {
   if (!confirm('この添付を一覧から外しますか？（Drive上のファイルは削除されません）')) return;

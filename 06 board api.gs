@@ -338,6 +338,7 @@ function handleApiRequest(action, payload) {
       case 'boardPriceDocUpload':     return apiBoardPriceDocUpload(payload);
       case 'boardPriceDocList':       return apiBoardPriceDocList(payload);
       case 'boardPriceDocDelete':     return apiBoardPriceDocDelete(payload);
+      case 'boardPriceDocLink':       return apiBoardPriceDocLink(payload);
       case 'boardPriceSetting':       return apiBoardPriceSetting(payload);
       case 'boardPriceSyncMaster':    return apiBoardPriceSyncMasterAll();
       case 'asmList':                 return apiAsmList();

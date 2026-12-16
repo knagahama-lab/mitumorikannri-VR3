@@ -175,7 +175,10 @@ function _apiSendTestAlert() {
 
 function _apiGetOcrUsage() {
   try {
-    if (typeof getOcrUsageInfo === 'function') return getOcrUsageInfo();
+    if (typeof getApiUsageReport === 'function') {
+      var u = getApiUsageReport();
+      return { success: true, used: u.totalUsedToday, remaining: u.totalRemaining, limit: u.totalUsedToday + u.totalRemaining };
+    }
     var raw = PropertiesService.getScriptProperties().getProperty('OCR_USAGE_LOG');
     var log = raw ? JSON.parse(raw) : [];
     return { success: true, total: log.length, items: log.slice(0, 50) };

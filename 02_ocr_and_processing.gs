@@ -119,6 +119,8 @@ function processNewEmails() {
   } catch(e) {
     Logger.log('[processNewEmails ERROR] ' + e.message);
   }
+  // 基板価格表シートの弊社見積書リンクを最新にする（64_board_price_quote_links.gs）
+  try { _bpqRefreshSheet(); } catch (e3) { Logger.log('[BP quote links] ' + e3.message); }
 }
 
 function _processThreads(threads, configs, isInbox) {
