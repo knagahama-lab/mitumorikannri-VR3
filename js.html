@@ -285,9 +285,27 @@ function rkaImportNow() {
     .withSuccessHandler(res => {
       done();
       if (!res || !res.success) { showToast((res && res.error) || '取込に失敗しました', true); return; }
-      showToast('承認済み見積：新規 ' + res.imported + '件 取込（登録済み・対象外 ' + res.skipped + '件' + (res.failed ? '、失敗 ' + res.failed + '件' : '') + '）', !!res.failed);
+      showToast('承認済み見積：新規 ' + res.imported + '件 取込' + (res.failed ? '、失敗 ' + res.failed + '件' : ''), !!res.failed);
+      rkaShowResult(res);
       if (res.imported && typeof loadQuoteList === 'function') loadQuoteList();
     }).handleApiRequest('rakurakuApprovalImport', null);
+}
+/** 取込結果（メールごと）を一覧で表示 */
+function rkaShowResult(res) {
+  const esc = v => String(v == null ? '' : v).replace(/[&<>"]/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;' }[c]));
+  const bg = { '取込':'#DCFCE7', '失敗':'#FEE2E2', '登録済み':'#fff', '対象外':'#F1F5F9' };
+  const td = 'border:1px solid #cbd5e1;padding:5px 8px;';
+  const old = document.getElementById('rka-result'); if (old) old.remove();
+  const d = document.createElement('div'); d.id = 'rka-result';
+  d.style.cssText = 'position:fixed;inset:0;background:rgba(15,23,42,.45);z-index:9999;display:flex;align-items:center;justify-content:center;padding:20px;';
+  d.innerHTML = `<div style="background:#fff;border-radius:10px;max-width:900px;width:100%;max-height:85vh;display:flex;flex-direction:column;">
+    <div style="padding:14px 18px;border-bottom:1px solid #e2e8f0;display:flex;align-items:center;gap:10px;"><b>📥 見積書メールの取込結果</b>
+      <span style="font-size:12px;color:#475569;">新規 ${res.imported}・登録済み ${res.skipped}・失敗 ${res.failed}${res.timeUp ? '（時間上限のため途中まで。もう一度押すと続きから）' : ''}</span>
+      <button class="btn btn-outline btn-sm" style="margin-left:auto;" onclick="document.getElementById('rka-result').remove()">閉じる</button></div>
+    <div style="overflow:auto;padding:12px 18px;"><table style="border-collapse:collapse;width:100%;font-size:12px;"><thead><tr style="background:#1e3a5f;color:#fff;"><th style="${td}">受信日時</th><th style="${td}">見積書（メール）</th><th style="${td}">結果</th><th style="${td}">備考</th></tr></thead><tbody>
+    ${(res.log || []).map(l => `<tr style="background:${bg[l.st] || '#fff'}"><td style="${td}white-space:nowrap;">${esc(l.day)}</td><td style="${td}">${esc(l.name)}</td><td style="${td}white-space:nowrap;font-weight:700;">${esc(l.st)}</td><td style="${td}">${esc(l.note)}</td></tr>`).join('') || `<tr><td colspan="4" style="${td}">対象のメールがありません</td></tr>`}
+    </tbody></table></div></div>`;
+  document.body.appendChild(d);
 }
 function showToast(msg, isError=false){
   const t=document.getElementById('toast'); if(!t) return;

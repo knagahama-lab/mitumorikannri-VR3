@@ -391,11 +391,11 @@ function getEmailConfigs() {
   return configs;
 }
 
-function matchEmailConfig(filename, subject, fromAddr, toAddr) {
+function matchEmailConfig(filename, subject, fromAddr, toAddr, configsOpt) {
   var text = (filename + ' ' + subject).toLowerCase();
   var from = (fromAddr || '').toLowerCase();
   var to   = (toAddr   || '').toLowerCase();
-  var configs = getEmailConfigs();
+  var configs = configsOpt || getEmailConfigs();
   for (var i = 0; i < configs.length; i++) {
     var cfg = configs[i];
     if (!cfg.keywords.some(function(k){ return text.indexOf(k) >= 0; })) continue;
@@ -533,6 +533,13 @@ function findMgmtRowByQuoteNo(quoteNo) {
   var vals = sheet.getRange(2, MGMT_COLS.QUOTE_NO, last - 1, 1).getValues().flat();
   var idx  = vals.findIndex(function(v) { return String(v).trim() === String(quoteNo).trim(); });
   return idx >= 0 ? idx + 2 : -1;
+}
+
+/** 管理シートに記録済みの受信メールID（まとめて判定する用） */
+function _processedMessageIds() {
+  var sheet = getSpreadsheet().getSheetByName(CONFIG.SHEET_MANAGEMENT), last = sheet.getLastRow(), map = {};
+  if (last > 1) sheet.getRange(2, MGMT_COLS.GMAIL_MSG_ID, last - 1, 1).getValues().forEach(function(r) { var v = String(r[0]).trim(); if (v) map[v] = 1; });
+  return map;
 }
 
 function isMessageAlreadyProcessed(msgId) {

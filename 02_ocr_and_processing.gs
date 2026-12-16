@@ -122,13 +122,14 @@ function processNewEmails() {
 }
 
 function _processThreads(threads, configs, isInbox) {
+  var processed = _processedMessageIds();   // メール1通ごとにシートを読み直さない
   for (var i = 0; i < threads.length; i++) {
     var msgs = threads[i].getMessages();
     for (var j = 0; j < msgs.length; j++) {
       var msg   = msgs[j];
       var msgId = msg.getId();
       if (_gmDone(msgId)) continue;                          // ★ 取込済み・あきらめたメール（60_gmail_done.gs）
-      if (isMessageAlreadyProcessed(msgId)) { _gmMark(msgId, true); continue; }
+      if (processed[String(msgId)]) { _gmMark(msgId, true); continue; }
       var hadTarget = false, allOk = true;
 
       var fromAddr = msg.getFrom();
@@ -141,7 +142,7 @@ function _processThreads(threads, configs, isInbox) {
         var name = att.getName();
         if (!name.toLowerCase().endsWith('.pdf')) continue;
 
-        var cfg = matchEmailConfig(name, subject, fromAddr, toAddr);
+        var cfg = matchEmailConfig(name, subject, fromAddr, toAddr, configs);
         if (!cfg) continue;
 
         hadTarget = true;
@@ -175,13 +176,19 @@ function _processQuotePdf(attachment, gmailMsg, msgId, opt) {
   var pdfUrl    = file.getUrl();
   var folderUrl = getFolderUrl(folderId);
 
-  var ocr = extractPdfData(file, 'quote');
+  var ocr = null;
+  try { ocr = extractPdfData(file, 'quote'); } catch (oe) { Logger.log('[OCR ERROR] ' + oe.message); }
+  if (!ocr && opt.fallbackOcr) ocr = opt.fallbackOcr;   // 読み取れなくても、ファイル名の情報で一覧に出す
   if (!ocr) {
     Logger.log('[OCR SKIP] ' + fileName);
     _logOcrResult(fileName, 'ocr_failed', '');
     return;
   }
-  if (!ocr.documentNo && opt.quoteNo) ocr.documentNo = opt.quoteNo;
+  // 見積番号はファイル名（楽楽販売の番号）を正とする。読み間違えると別の見積と同じ番号になり一覧から隠れるため
+  if (opt.quoteNo) {
+    var _nz = function(v) { return String(v || '').toUpperCase().replace(/[^0-9A-Z]/g, ''); };
+    if (_nz(ocr.documentNo) !== _nz(opt.quoteNo)) ocr.documentNo = opt.quoteNo;
+  }
   var fallbackSubject = opt.subject || gmailMsg.getSubject();
 
   var mgmtId    = generateMgmtId();

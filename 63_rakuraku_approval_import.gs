@@ -28,8 +28,10 @@ function _rkaKnown() {
   var known = {};
   try {
     var sh = getSpreadsheet().getSheetByName(CONFIG.SHEET_MANAGEMENT), last = sh.getLastRow();
-    if (last > 1) sh.getRange(2, MGMT_COLS.QUOTE_NO, last - 1, 1).getValues().forEach(function (r) {
+    var urls = last > 1 ? sh.getRange(2, MGMT_COLS.QUOTE_PDF_URL, last - 1, 1).getValues() : [];
+    if (last > 1) sh.getRange(2, MGMT_COLS.QUOTE_NO, last - 1, 1).getValues().forEach(function (r, i) {
       var n = _rkaNorm(r[0]); if (!n) return;
+      if (!String(urls[i][0] || '').trim()) return;   // ★ 注文書に書かれた見積番号だけの行（見積書PDFなし）は登録済みとみなさない
       known[n] = 1;
       var d = n.replace(/^[A-Z]+/, ''); if (d.length >= 7) known[d] = 1;
     });
@@ -48,84 +50,95 @@ function _rkaRemember(code) {
   p.setProperty(RKA_CODES_KEY, JSON.stringify(arr));
 }
 
-/** 本文から [件名]：xxx.pdf と [見積書説明] を取り出す */
+/** 本文から [件名]：xxx.pdf を取り出す */
 function _rkaParseBody(body) {
-  body = String(body || '');
-  var m = body.match(/\[件名\]\s*[：:]\s*([^\r\n]+?\.pdf)/i);
+  var m = String(body || '').match(/\[件名\]\s*[：:]\s*([^\r\n]+?\.pdf)/i);
   return { fileName: m ? m[1].trim() : '' };
 }
 
-/** 添付から サン電子の見積書PDF を選ぶ */
-function _rkaPickQuote(atts, fileName) {
+/**
+ * 添付から サン電子の見積書PDF を選ぶ（1通に複数あれば全部）
+ *   ① 見積番号で始まる名前（P2026150_…）・本文の [件名] と同じ名前
+ *   ② ①がなく、社内から送ったメールなら「見積」を含む名前（仕入先の見積・コスト査定・注文書は除く）
+ */
+function _rkaPickQuotes(atts, fileName, fromSelf) {
   var pdfs = atts.filter(function (a) { return /\.pdf$/i.test(a.getName()); });
-  if (fileName) {
-    var exact = pdfs.filter(function (a) { return a.getName() === fileName; })[0];
-    if (exact) return exact;
-  }
-  return pdfs.filter(function (a) { return RKA_CODE_RE.test(a.getName()); })[0] || null;
+  var a1 = pdfs.filter(function (a) { return RKA_CODE_RE.test(a.getName()) || (fileName && a.getName() === fileName); });
+  if (a1.length || !fromSelf) return a1;
+  return pdfs.filter(function (a) { return /見積/.test(a.getName()) && !/サン電子(株式会社)?(様|御中)|コスト査定|査定表|注文|発注|依頼/.test(a.getName()); });
 }
 
-/** 件名（見積番号_件名_日付_宛先.pdf）から 件名部分 を取り出す */
-function _rkaTitle(name) {
-  var base = String(name || '').replace(/\.pdf$/i, '').replace(RKA_CODE_RE, '');
-  return base.replace(/_\d{8}_[^_]*$/, '') || base;
+/** ファイル名（見積番号_件名_日付_宛先.pdf）を分解する */
+function _rkaParseName(name) {
+  var base = String(name || '').replace(/\.pdf$/i, ''), cm = base.match(RKA_CODE_RE);
+  var rest = base.replace(RKA_CODE_RE, ''), m = rest.match(/^(.*)_(\d{4})(\d{2})(\d{2})_([^_]*)$/);
+  return { code: cm ? cm[1] : '', title: m ? m[1] : rest, date: m ? m[2] + '/' + m[3] + '/' + m[4] : '', client: m ? m[5].trim() : '' };
 }
 
 /**
- * 承認完了メールを取り込む（processNewEmails から呼ばれる）
+ * ラベル「見積管理システム読み込み用」・承認完了報告のメールを取り込む
  * @param {number} deadlineMs これを過ぎたら新しいPDFの取込を始めない
- * @return {{imported:number, skipped:number, failed:number}}
+ * @param {boolean} recheck   true = 直近30日は処理済みの記録があっても見直す（「今すぐ取込」ボタン）
  */
-function _rkaImportApprovalMails(deadlineMs) {
-  var res = { imported: 0, skipped: 0, failed: 0, busy: false };
+function _rkaImportApprovalMails(deadlineMs, recheck) {
+  var res = { imported: 0, skipped: 0, failed: 0, busy: false, timeUp: false, log: [] };
   deadlineMs = deadlineMs || (Date.now() + 5 * 60 * 1000);
   // 同時に2つ動かない（自動取込と「今すぐ取込」ボタン）。スクリプトロックは他の保存を止めるので使わない
   var cache = CacheService.getScriptCache();
   if (cache.get('RKA_RUNNING')) { res.busy = true; return res; }
   cache.put('RKA_RUNNING', '1', Math.ceil((deadlineMs - Date.now()) / 1000) + 120);
   try {
-  var threads = GmailApp.search(RKA_QUERY, 0, 200);
-  if (!threads.length) return res;
-  var known = null;
-  // ★ 新しい順に処理（以前は古い順で、過去分の取込に時間を使い切り 当日の承認分が後回しになっていた）
-  for (var i = 0; i < threads.length; i++) {
-    var msgs = threads[i].getMessages();
-    for (var j = 0; j < msgs.length; j++) {
-      if (Date.now() > deadlineMs) { Logger.log('[RKA] 時間上限のため次回に続きます ' + JSON.stringify(res)); return res; }
-      var msg = msgs[j], msgId = msg.getId();
-      if (_gmDone(msgId)) continue;
-      var subject = msg.getSubject();
-      if (subject.indexOf('最終承認完了報告') < 0) { _gmMark(msgId, true, subject); continue; }
-      var parsed = _rkaParseBody(msg.getPlainBody());
-      var att = _rkaPickQuote(msg.getAttachments(), parsed.fileName);
-      if (!att) { _gmMark(msgId, true, subject); res.skipped++; continue; }   // 見積書の添付なし（返信・転送の本文だけ等）
-      var cm = att.getName().match(RKA_CODE_RE), code = cm ? cm[1] : '';
-      if (known === null) known = _rkaKnown();
-      if (code && _rkaIsKnown(known, code)) { _gmMark(msgId, true, subject); res.skipped++; continue; }
-      try {
-        var mgmtId = _processQuotePdf(att, msg, msgId, { quoteNo: code, subject: _rkaTitle(att.getName()) });
-        if (!mgmtId) throw new Error('読み取り（OCR）に失敗しました');
-        if (code) { _rkaRemember(code); _rkaKeys(code).forEach(function (k) { known[k] = 1; }); }
-        _gmMark(msgId, true, subject);
-        res.imported++;
-        Logger.log('[RKA IMPORT] ' + att.getName() + ' → ' + mgmtId);
-      } catch (e) {
-        _gmMark(msgId, false, subject);
-        res.failed++;
-        Logger.log('[RKA ERROR] ' + att.getName() + ': ' + e.message);
+    var threads = GmailApp.search(RKA_QUERY, 0, 200);
+    var known = null, processed = null, recent = Date.now() - 30 * 86400000, list = [];
+    // ★ 新しいメールから処理（当日分を優先）
+    threads.forEach(function (th) { th.getMessages().forEach(function (m) { list.push({ m: m, t: m.getDate().getTime() }); }); });
+    list.sort(function (a, b) { return b.t - a.t; });
+    for (var i = 0; i < list.length; i++) {
+      if (Date.now() > deadlineMs) { res.timeUp = true; break; }
+      var msg = list[i].m, msgId = msg.getId(), rid = 'R:' + msgId;   // 'R:' … この取込だけの記録（送信済みの取込とは別）
+      if (!(recheck && list[i].t > recent) && _gmDone(rid)) continue;
+      var subject = msg.getSubject(), day = Utilities.formatDate(msg.getDate(), 'Asia/Tokyo', 'MM/dd HH:mm');
+      var picks = _rkaPickQuotes(msg.getAttachments(), _rkaParseBody(msg.getPlainBody()).fileName, /@sun-denshi\.co\.jp/i.test(msg.getFrom()));
+      if (!picks.length) {
+        _gmMark(rid, true, subject);
+        res.log.push({ day: day, name: subject, st: '対象外', note: '見積書PDFの添付なし' });
+        continue;
       }
+      if (known === null) { known = _rkaKnown(); processed = _processedMessageIds(); }
+      var allOk = true;
+      for (var k = 0; k < picks.length; k++) {
+        if (Date.now() > deadlineMs) { allOk = false; res.timeUp = true; break; }
+        var name = picks[k].getName(), f = _rkaParseName(name), aid = rid + ':' + k;
+        var dup = f.code ? _rkaIsKnown(known, f.code) : (processed[msgId] || _gmTries(aid) === 0 && _gmDone(aid));
+        if (dup) { res.skipped++; res.log.push({ day: day, name: name, st: '登録済み', note: '' }); continue; }
+        try {
+          // 2回目以降の読み取り失敗は、ファイル名の情報だけで登録して一覧に出す
+          var fb = (f.code && _gmTries(rid) >= 1) ? { documentNo: f.code, subject: f.title, issueDate: f.date, destCompany: f.client, lineItems: [] } : null;
+          var mgmtId = _processQuotePdf(picks[k], msg, msgId, { quoteNo: f.code, subject: f.title, fallbackOcr: fb });
+          if (!mgmtId) throw new Error('PDFの読み取り（OCR）に失敗。30分後以降にやり直します');
+          if (f.code) { _rkaRemember(f.code); _rkaKeys(f.code).forEach(function (x) { known[x] = 1; }); }
+          else _gmMark(aid, true, subject);
+          res.imported++;
+          res.log.push({ day: day, name: name, st: '取込', note: '' });
+        } catch (e) {
+          allOk = false; res.failed++;
+          res.log.push({ day: day, name: name, st: '失敗', note: e.message });
+          Logger.log('[RKA ERROR] ' + name + ': ' + e.message);
+        }
+      }
+      if (allOk) { _gmMark(rid, true, subject); _gmMark(msgId, true, subject); }   // 送信済み側の取込で二重に登録しない
+      else if (!res.timeUp) _gmMark(rid, false, subject);
     }
-  }
-  Logger.log('[RKA] ' + JSON.stringify(res));
-  return res;
+    Logger.log('[RKA] 取込' + res.imported + ' 登録済み' + res.skipped + ' 失敗' + res.failed + (res.timeUp ? '（時間上限・次回に続き）' : ''));
+    return res;
   } finally { cache.remove('RKA_RUNNING'); }
 }
 
-/** 管理画面などから手動で実行する用（今すぐ取り込む） */
+/** 「📥 承認済み見積を取込」ボタン：今すぐ取り込み、直近30日のメールごとの結果を返す */
 function apiRakurakuApprovalImport() {
   try {
-    var r = _rkaImportApprovalMails(Date.now() + 4 * 60 * 1000);
+    var r = _rkaImportApprovalMails(Date.now() + 4 * 60 * 1000, true);
     if (r.busy) return { success: false, error: '自動取込が実行中です。数分後にもう一度押してください' };
-    return { success: true, imported: r.imported, skipped: r.skipped, failed: r.failed };
+    return { success: true, imported: r.imported, skipped: r.skipped, failed: r.failed, timeUp: r.timeUp, log: r.log.slice(0, 150) };
   } catch (e) { return { success: false, error: e.message }; }
 }

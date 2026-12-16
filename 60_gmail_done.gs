@@ -14,22 +14,40 @@
 var GM_DONE_KEY = 'GMAIL_DONE_IDS';
 var GM_MAX_TRIES = 3;
 var GM_RETRY_MS = 30 * 60 * 1000;
-var GM_KEEP = 1500;
 
-function _gmLoad() {
-  try { return JSON.parse(PropertiesService.getScriptProperties().getProperty(GM_DONE_KEY) || '{}'); } catch (e) { return {}; }
+// ★ スクリプトプロパティは1つ9KBまで（約180件で満杯になり、以降は記録できなかった）→ 16個に分けて保存する
+var GM_SHARDS = 16;
+var _GM_OLD = null;      // 分割前の記録（読むだけ）
+var _GM_CACHE = {};      // この実行中だけの控え
+
+function _gmShardKey(id) {
+  var h = 0; id = String(id);
+  for (var i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) >>> 0;
+  return GM_DONE_KEY + '_S' + (h % GM_SHARDS);
 }
-function _gmSave(m) {
-  var keys = Object.keys(m);
-  if (keys.length > GM_KEEP) {
-    keys.sort(function (a, b) { return (m[a].t || 0) - (m[b].t || 0); }).slice(0, keys.length - GM_KEEP).forEach(function (k) { delete m[k]; });
-  }
-  PropertiesService.getScriptProperties().setProperty(GM_DONE_KEY, JSON.stringify(m));
+function _gmReadShard(key) {
+  try { return JSON.parse(PropertiesService.getScriptProperties().getProperty(key) || '{}'); } catch (e) { return {}; }
 }
+function _gmEntry(id) {
+  var key = _gmShardKey(id);
+  if (!_GM_CACHE[key]) _GM_CACHE[key] = _gmReadShard(key);
+  if (_GM_CACHE[key][id]) return _GM_CACHE[key][id];
+  if (!_GM_OLD) _GM_OLD = _gmReadShard(GM_DONE_KEY);
+  return _GM_OLD[id] || null;
+}
+function _gmSaveShard(key, m) {
+  var ids = Object.keys(m).sort(function (a, b) { return (m[a].t || 0) - (m[b].t || 0); });
+  while (ids.length && JSON.stringify(m).length > 8000) ids.splice(0, 10).forEach(function (k) { delete m[k]; });   // 古い記録から消す
+  PropertiesService.getScriptProperties().setProperty(key, JSON.stringify(m));
+  _GM_CACHE[key] = m;
+}
+
+/** これまでに失敗した回数 */
+function _gmTries(msgId) { var e = _gmEntry(msgId); return e && !e.ok ? (e.n || 0) : 0; }
 
 /** 処理しなくてよいメールか（成功済み・あきらめた・やり直しまでの待ち時間中） */
 function _gmDone(msgId) {
-  var e = _gmLoad()[msgId];
+  var e = _gmEntry(msgId);
   if (!e) return false;
   if (e.ok || e.n >= GM_MAX_TRIES) return true;
   return Date.now() - (e.t || 0) < GM_RETRY_MS;
@@ -38,7 +56,8 @@ function _gmDone(msgId) {
 /** 結果を記録する */
 function _gmMark(msgId, ok, subject) {
   try {
-    var m = _gmLoad(), e = m[msgId] || { n: 0 };
+    var key = _gmShardKey(msgId), prev = _gmEntry(msgId);
+    var m = _gmReadShard(key), e = m[msgId] || prev || { n: 0 };
     e.t = Date.now();
     if (ok) e.ok = 1;
     else {
@@ -48,6 +67,6 @@ function _gmMark(msgId, ok, subject) {
       }
     }
     m[msgId] = e;
-    _gmSave(m);
+    _gmSaveShard(key, m);
   } catch (err) { Logger.log('[_gmMark] ' + err.message); }
 }
