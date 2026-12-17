@@ -42,7 +42,7 @@ function _cpxNameKey(s) {
 
 /** マスタの行（前回の発注日が新しい順。品名で探す時に一番新しい品番が先に見つかるように） */
 function _cpxMasterRows() {
-  var master = _cpMaster(), od = _cpOrders(), today = _cpToday();
+  var master = _cpMaster(), od = _cpOrders(), today = _cpToday(), qty = _cqTotals().code;
   var toDate = function (s) { var m = String(s || '').match(/^(\d{4})\/(\d{2})\/(\d{2})$/); return m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : ''; };
   var nz = function (v) { return v === null || v === undefined ? '' : v; };
   var list = Object.keys(master).map(function (code) {
@@ -51,13 +51,13 @@ function _cpxMasterRows() {
     var hasPrice = (j.cur !== null && j.cur !== undefined) || (m.newPrice !== null && m.newPrice !== undefined) || (m.quotePrice !== null && m.quotePrice !== undefined);
     return { sort: (hasPrice ? '1' : '0') + String(last), code: code,
       row: [m.client, code, m.name, nz(j.cur), nz(m.newPrice), toDate(m.newDate), m.newQuoteNo || '', m.quoteNo || '', nz(m.quotePrice),
-            toDate(last) || last, o ? (o.orderNo || '') : '', _cpxNameKey(m.name)] };
+            toDate(last) || last, o ? (o.orderNo || '') : '', _cpxNameKey(m.name), qty[code] ? qty[code].last : '', qty[code] ? qty[code].total : ''] };
   });
   // 単価がある品番 → 前回の発注日が新しい順 → 部品コード順
   list.sort(function (a, b) { return b.sort.localeCompare(a.sort) || a.code.localeCompare(b.code); });
   return list.map(function (x) { return x.row; });
 }
-var CPX_MASTER_HEAD = ['取引先', '客先部品コード', '客先品名', '現行単価', '新単価', '新単価適用日', '新単価の見積No', '見積No', '見積単価', '前回の発注日', '前回の発注書No', '品名キー（照合用）'];
+var CPX_MASTER_HEAD = ['取引先', '客先部品コード', '客先品名', '現行単価', '新単価', '新単価適用日', '新単価の見積No', '見積No', '見積単価', '前回の発注日', '前回の発注書No', '品名キー（照合用）', '前回の発注数', '累計発注数'];
 
 /** 「構成表入力」の1行分の関数（r は行番号） */
 function _cpxRowFormulas(r) {
@@ -107,10 +107,11 @@ function apiCpmExcel(p) {
     if (rows.length) ms.getRange(2, 1, rows.length, CPX_MASTER_HEAD.length).setValues(rows);
     ms.getRange(2, 4, nM, 2).setNumberFormat('#,##0.00');
     ms.getRange(2, 9, nM, 1).setNumberFormat('#,##0.00');
+    ms.getRange(2, 13, nM, 2).setNumberFormat('#,##0');
     ms.getRange(2, 6, nM, 1).setNumberFormat('yyyy/mm/dd');
     ms.getRange(2, 10, nM, 1).setNumberFormat('yyyy/mm/dd');
     ms.setFrozenRows(1);
-    [150, 130, 260, 80, 80, 95, 110, 110, 80, 95, 110, 200].forEach(function (w, i) { ms.setColumnWidth(i + 1, w); });
+    [150, 130, 260, 80, 80, 95, 110, 110, 80, 95, 110, 200, 95, 95].forEach(function (w, i) { ms.setColumnWidth(i + 1, w); });
     ms.getRange(1, 12, nM + 1, 1).setFontColor('#94a3b8');
 
     // ---- 構成表入力 ----

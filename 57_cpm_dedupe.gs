@@ -13,7 +13,7 @@
 // ============================================================
 
 var CPM_DEDUPE_PROP = 'CPM_DEDUPE_LAST';
-var CPM_WIDTH = 24;   // 20列（34）＋新単価3列（56）＋社内コード（59）
+var CPM_WIDTH = 25;   // 20列（34）＋新単価3列（56）＋社内コード（59）＋累計発注数（66）
 
 /** 追加する直前に、シートを読み直して同じキーがあるか確認（34 の cpmOnOrderSaved から呼ぶ） */
 function _cpmExistsNow(sh, key) {
@@ -96,5 +96,6 @@ function cpmDedupeHourly() {
     if (now - Number(props.getProperty(CPM_DEDUPE_PROP) || 0) < 3600 * 1000) return;
     props.setProperty(CPM_DEDUPE_PROP, String(now));
     apiCpmDedupe({ auto: true });
+    apiCpmQtySync();   // 客先マスタの発注数（66_cpm_order_qty.gs）
   } catch (e) { Logger.log('[cpmDedupeHourly] ' + e.message); }
 }

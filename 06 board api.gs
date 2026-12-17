@@ -116,6 +116,7 @@ function handleApiRequest(action, payload) {
       case 'diMetaSave':          res = apiDiMetaSave(payload); break;
       case 'shipCheck':           res = apiShipCheck(payload); break;       // 59_ship_check.gs 出荷明細の単価照合
       case 'shipMap':             res = apiShipMap(payload); break;
+      case 'cpmQtySync':          res = apiCpmQtySync(); break;             // 66_cpm_order_qty.gs 客先マスタの発注数
       case 'cpmExcel':            res = apiCpmExcel(payload); break;        // 58_cpm_excel.gs オフライン用Excel
       case 'cpList':              res = apiCpList(payload); break;          // 56_comp_price.gs 構成表の単価・注文チェック
       case 'cpSetPrice':          res = apiCpSetPrice(payload); break;

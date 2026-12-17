@@ -381,6 +381,10 @@ function apiCpmList(p) {
       return !kw || normalizeText([m.code, m.name, m.drawing, m.modelCode, m.quoteNo, m.boardName].join(' ')).indexOf(kw) >= 0;
     });
     items.sort(function(a, b) { return String(b.lastDate).localeCompare(String(a.lastDate)); });
+    try {   // 累計発注数（66_cpm_order_qty.gs）
+      var qs = _cpmSheet(), qn = qs.getLastRow() - 1;
+      if (qn > 0 && qs.getMaxColumns() >= CQ_COL_TOTAL) { var qt = qs.getRange(2, CQ_COL_TOTAL, qn, 1).getValues(); items.forEach(function(m) { m.totalQty = _cpmNum((qt[m.rowNo - 2] || [])[0]); }); }
+    } catch (qe) { Logger.log('[apiCpmList qty] ' + qe.message); }
     // ★ 注文書PDF・紐づけた見積書PDFのリンク（一覧の単価の横に表示）
     //   見積書：管理シート（管理ID → 見積番号）→ 見積台帳の保存先URL。見積番号は全角・空白・ダッシュの違いを無視
     //   注文書：管理シート（前回の管理ID → 発注書番号）→ 注文書シートの明細（部品コードの最新）
