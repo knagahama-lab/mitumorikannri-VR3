@@ -16,7 +16,7 @@
 
 var CPM_SHEET   = '客先品番マスタ';
 var CPM_HEADERS = ['取引先','客先部品コード','客先品名','図番','機種コード','区分','弊社見積No','見積管理ID','見積単価',
-                   '前回単価','前回数量','前回発注日','前回発注書No','前回管理ID','発注回数','初回発注日','確認済','備考','更新日時','弊社基板名'];
+                   '前回単価','前回発注数','前回発注日','前回発注書No','前回管理ID','発注回数','初回発注日','確認済','備考','更新日時','弊社基板名'];
 var CPM = { CLIENT:0, CODE:1, NAME:2, DRAWING:3, MODEL:4, VARIANT:5, QUOTE_NO:6, QUOTE_ID:7, QUOTE_PRICE:8,
             LAST_PRICE:9, LAST_QTY:10, LAST_DATE:11, LAST_ORDER_NO:12, LAST_MGMT_ID:13, COUNT:14, FIRST_DATE:15,
             CONFIRMED:16, NOTE:17, UPDATED_AT:18, BOARD:19 };
@@ -533,7 +533,7 @@ var CPM_IMPORT_ALIASES = {
   quotePrice: ['見積単価'],
   boardName:  ['弊社基板名', '弊社品名', '基板名'],
   lastPrice:  ['前回単価', '単価'],
-  lastQty:    ['前回数量', '数量'],
+  lastQty:    ['前回発注数', '前回数量', '数量'],
   lastDate:   ['前回発注日', '発注日'],
   lastOrderNo:['前回発注書No', '前回発注書No.', '発注書No', '注文番号'],
   note:       ['備考'],

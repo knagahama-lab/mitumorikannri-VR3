@@ -153,7 +153,7 @@ function cpmDedupe() {
 }
 
 function cpmExportCsv() {
-  const h = ['取引先','客先部品コード','客先品名','図番','機種コード','区分','弊社見積No','見積単価','弊社基板名','前回発注日','前回発注書No','前回数量','累計発注数','前回単価','発注回数','初回発注日','確認済','備考'];
+  const h = ['取引先','客先部品コード','客先品名','図番','機種コード','区分','弊社見積No','見積単価','弊社基板名','前回発注日','前回発注書No','前回発注数','累計発注数','前回単価','発注回数','初回発注日','確認済','備考'];
   const rows = _cpmFiltered().map(m => [m.client, m.code, m.name, m.drawing, m.modelCode, m.variant, m.quoteNo, m.quotePrice || '', m.boardName,
     m.lastDate, m.lastOrderNo, m.lastQty, m.totalQty || '', m.lastPrice, m.count, m.firstDate, m.confirmed ? '済' : '', m.note]);
   _downloadCsv('客先部品コードマスタ_' + _today() + '.csv', h, rows);
