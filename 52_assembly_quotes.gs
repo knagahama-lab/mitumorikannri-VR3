@@ -414,6 +414,50 @@ function _aqPlans(allComps, cfg, stat) {
   return out;
 }
 
+// ------------------------------------------------------------
+// 共有スプレッドシートへの転記：シート「組立費」
+//   54 の apiCompExport から呼ぶ。全新品・D基板中古・オール中古すべて含む
+// ------------------------------------------------------------
+var AQ_EXPORT_HEADERS = ['状態', '頭文字', '種類', '枠構成', '使用基板', '区分', '世代', '新品/中古', '商流',
+  '最新見積No', '提出日', '金額', '材料費', 'Assy費', '組立', '検査', '梱包', '輸送費',
+  '小計', '管理費', '利益', 'レーザーマーキング', '値引き', '内訳合計', '見積件数', '件名'];
+function _aqExportSheet(ss, now) {
+  var comps = _aqCompositions();
+  var H = AQ_EXPORT_HEADERS;
+  var rows = comps.map(function (c) {
+    var l = c.latest || {}, x = c.detail && c.detail.calc, v = function (k) { return x ? x.sums[k] : ''; };
+    return [c.life || '', c.initials.join('/') + (c.machines.length ? '（' + c.machines.join('/') + '専用）' : ''),
+      c.type, (c.frame || '') + (c.frameGuess ? '（推定）' : ''), c.boards.join(' / '),
+      c.variant, c.gen || '', c.kind || '', c.channel || '',
+      l.quoteNo || '', l.date || '', l.amount || '',
+      v('材料費'), v('Assy費'), v('組立'), v('検査'), v('梱包'), v('輸送費'),
+      x ? x.sub : '', v('管理費'), x ? x.profit : '', v('レーザーマーキング'), v('値引き'), x ? x.total : '',
+      c.count, l.subject || ''];
+  });
+  var sh = ss.getSheetByName('組立費') || ss.insertSheet('組立費');
+  sh.clear();
+  var f = sh.getFilter(); if (f) f.remove();
+  sh.getRange(1, 1, 1, H.length).setValues([H]).setBackground('#FFF3E0').setFontWeight('bold').setFontSize(10).setWrap(true);
+  if (rows.length) {
+    sh.getRange(2, 1, rows.length, H.length).setNumberFormat('@');
+    // 金額系の列を数値フォーマットに
+    [12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24].forEach(function (c) { sh.getRange(2, c, rows.length, 1).setNumberFormat('#,##0'); });
+    sh.getRange(2, 1, rows.length, H.length).setValues(rows);
+    sh.getRange(1, 1, rows.length + 1, H.length).createFilter();
+    // 区分列（6列目）に条件付き書式
+    var col6 = sh.getRange(2, 6, rows.length, 1);
+    var rule = function (rng, text, bg, fg) { return SpreadsheetApp.newConditionalFormatRule().whenTextEqualTo(text).setBackground(bg).setFontColor(fg).setRanges([rng]).build(); };
+    sh.setConditionalFormatRules([
+      rule(col6, '全新品', '#DCFCE7', '#166534'),
+      rule(col6, 'D基板中古', '#FEF3C7', '#92400E'),
+      rule(col6, 'オール中古', '#FEE2E2', '#B91C1C'),
+    ]);
+  }
+  sh.setFrozenRows(1); sh.setFrozenColumns(2);
+  sh.getRange(1, H.length + 2).setValue('最終更新: ' + now + '（見積管理VR3からの転記）');
+  return rows.length;
+}
+
 function _aqWriteSheets(comps, plans) {
   var ss = getSpreadsheet(), now = nowJST();
   var write = function (name, headers, rows) {
