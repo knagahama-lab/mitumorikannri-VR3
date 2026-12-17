@@ -41,6 +41,7 @@ function _cpMaster() {
     var code = _cpmCode(r[CPM.CODE]); if (!code) return;
     if (out[code] && out[code].client === fuji && String(r[CPM.CLIENT]) !== fuji) return;
     out[code] = { row: i + 2, client: String(r[CPM.CLIENT]), code: code, name: _cpStr(r[CPM.NAME]), quoteNo: _cpStr(r[CPM.QUOTE_NO]),
+                  quoteMgmtId: _cpStr(r[CPM.QUOTE_ID]),
                   quotePrice: _cpNum(r[CPM.QUOTE_PRICE]), lastPrice: _cpNum(r[CPM.LAST_PRICE]), lastDate: _cpDate(r[CPM.LAST_DATE]),
                   newPrice: _cpNum(r[CP_COL_PRICE - 1]), newDate: _cpDate(r[CP_COL_DATE - 1]), newQuoteNo: _cpStr(r[CP_COL_QUOTE - 1]) };
   });
@@ -308,12 +309,21 @@ function _cpExportSheet(ss, now) {
 //   客先コード × 注文書ごとに1行。納品指示書スプレッド側で
 //   VLOOKUP / IMPORTRANGE で注文番号・単価・数量・発行日を引ける
 // ------------------------------------------------------------
-var CP_ORD_HEADERS = ['客先部品コード', '品名', '注文書番号', '注文単価', '弊社売価', '単価チェック', '発注数量', '発注日', '納入日', '機種コード', '見積No', '注文PDF', '管理ID', '伝票番号'];
+var CP_ORD_HEADERS = ['客先部品コード', '品名', '注文書番号', '注文単価', '弊社売価', '単価チェック', '発注数量', '発注日', '納入日', '機種コード', '見積No', '見積書', '注文PDF', '管理ID', '伝票番号'];
 function _cpOrderExportSheet(ss, now) {
   var lines = _cpmOrderLines();
   // 有効な注文書だけ（キャンセル等は除く）
   var dead = { 'キャンセル': 1, 'ボツ': 1, '旧見積': 1, '失注': 1 };
   var master = _cpMaster();
+  // 見積管理IDから見積書PDF URLを引くマップ
+  var mgmtPdf = {};
+  try {
+    getAllMgmtData().forEach(function (r) {
+      var o = _rowToObject(r);
+      if (o.id && o.quotePdfUrl) mgmtPdf[o.id] = o.quotePdfUrl;
+      if (o.id && o.quoteNo) mgmtPdf['no:' + o.quoteNo] = mgmtPdf['no:' + o.quoteNo] || o.quotePdfUrl || '';
+    });
+  } catch (e) { Logger.log('[cpOrderExport mgmt] ' + e.message); }
   var rows = [];
   lines.forEach(function (l) {
     if (dead[l.status]) return;
@@ -329,6 +339,10 @@ function _cpOrderExportSheet(ss, now) {
     } else if (orderPrice && !sellPrice) {
       priceCheck = '価格表なし';
     }
+    // 見積書PDF URL: CPMの見積管理IDから引く → なければ見積Noから引く
+    var quotePdfUrl = '';
+    if (m && m.quoteMgmtId && mgmtPdf[m.quoteMgmtId]) quotePdfUrl = mgmtPdf[m.quoteMgmtId];
+    else if (quoteNo && mgmtPdf['no:' + quoteNo]) quotePdfUrl = mgmtPdf['no:' + quoteNo];
     rows.push([
       code,                                    // 客先部品コード
       l.name || '',                            // 品名
@@ -341,6 +355,7 @@ function _cpOrderExportSheet(ss, now) {
       l.delivery ? _cpDate(l.delivery) : '',   // 納入日
       l.modelCode || '',                       // 機種コード
       quoteNo,                                 // 見積No
+      quotePdfUrl,                             // 見積書PDF
       l.orderPdfUrl || '',                     // 注文PDF
       l.mgmtId || '',                          // 管理ID
       l.slipNo || '',                          // 伝票番号
@@ -370,14 +385,22 @@ function _cpOrderExportSheet(ss, now) {
     ]);
   }
   sh.setFrozenRows(1); sh.setFrozenColumns(2);
-  [120, 280, 100, 80, 80, 70, 80, 90, 90, 80, 90, 60, 60, 80].forEach(function (w, i) { sh.setColumnWidth(i + 1, w); });
-  // 注文PDF列にHYPERLINK
+  [120, 280, 100, 80, 80, 70, 80, 90, 90, 80, 90, 60, 60, 60, 80].forEach(function (w, i) { sh.setColumnWidth(i + 1, w); });
+  // 見積No列を見積書PDFへのリンクにする ＋ 見積書PDF・注文PDF列にHYPERLINK
   if (rows.length) {
-    var pdfCol = 12;
     rows.forEach(function (r, i) {
-      if (r[pdfCol - 1] && /^https?:/.test(r[pdfCol - 1])) {
-        sh.getRange(i + 2, pdfCol).setFormula('=HYPERLINK("' + r[pdfCol - 1].replace(/"/g, '""') + '","📄PDF")');
+      var qNo = r[10], qPdf = r[11]; // 見積No, 見積書PDF URL
+      if (qNo && qPdf && /^https?:/.test(qPdf)) {
+        sh.getRange(i + 2, 11).setFormula('=HYPERLINK("' + qPdf.replace(/"/g, '""') + '","' + String(qNo).replace(/"/g, '""') + '")');
       }
+    });
+    [12, 13].forEach(function (pdfCol) {
+      rows.forEach(function (r, i) {
+        if (r[pdfCol - 1] && /^https?:/.test(r[pdfCol - 1])) {
+          var label = pdfCol === 12 ? '📄見積書' : '📄注文書';
+          sh.getRange(i + 2, pdfCol).setFormula('=HYPERLINK("' + r[pdfCol - 1].replace(/"/g, '""') + '","' + label + '")');
+        }
+      });
     });
   }
   sh.getRange(1, H.length + 2).setValue('最終更新: ' + now + '（見積管理VR3からの転記。こちらで編集しても戻りません。毎朝6時に自動更新）');
