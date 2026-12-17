@@ -1235,7 +1235,7 @@ function _apiLedgerSave(p) {
     var sheet = ss.getSheetByName(CONFIG.SHEET_LEDGER);
     if (!sheet) return { success: false, error: '見積台帳シートが存在しません。' };
     var isNew    = !p.ledgerId;
-    var ledgerId = isNew ? generateLedgerId() : p.ledgerId;
+    var ledgerId = isNew ? generateLedgerId() : String(p.ledgerId).replace(/^LEDGER_/, '');   // 画面の行ID（LEDGER_付き）でも受け付ける
     // ③ データ連携: machineCode が設定されていれば機種マスタへ自動登録
     if (p.machineCode) {
       try { _ensureModelCode(p.machineCode, p.boardName || ''); } catch(e2) {}
@@ -1254,8 +1254,8 @@ function _apiLedgerSave(p) {
       var last = sheet.getLastRow();
       if (last <= 1) return { success: false, error: '対象行が見つかりません' };
       var ids = sheet.getRange(2, 1, last - 1, 1).getValues().flat();
-      var idx = ids.indexOf(String(ledgerId));
-      if (idx < 0) return { success: false, error: '台帳IDが見つかりません' };
+      var idx = ids.map(function(v) { return String(v).trim(); }).indexOf(ledgerId.trim());
+      if (idx < 0) return { success: false, error: '台帳IDが見つかりません: ' + ledgerId };
       var row = idx + 2;
       var fields = {
         quoteNo: LEDGER_COLS.QUOTE_NO, issueDate: LEDGER_COLS.ISSUE_DATE,
