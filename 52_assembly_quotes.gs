@@ -419,17 +419,21 @@ function _aqPlans(allComps, cfg, stat) {
 //   54 の apiCompExport から呼ぶ。全新品・D基板中古・オール中古すべて含む
 // ------------------------------------------------------------
 var AQ_EXPORT_HEADERS = ['状態', '頭文字', '種類', '枠構成', '使用基板', '区分', '世代', '新品/中古', '商流',
-  '最新見積No', '提出日', '金額', '材料費', 'Assy費', '組立', '検査', '梱包', '輸送費',
+  '最新見積No', '提出日', '金額', '見積書', '材料費', 'Assy費', '組立', '検査', '梱包', '輸送費',
   '小計', '管理費', '利益', 'レーザーマーキング', '値引き', '内訳合計', '見積件数', '件名'];
 function _aqExportSheet(ss, now) {
   var comps = _aqCompositions();
   var H = AQ_EXPORT_HEADERS;
+  // pdfUrl を別に持つ（HYPERLINK 用）
+  var pdfUrls = [];
   var rows = comps.map(function (c) {
     var l = c.latest || {}, x = c.detail && c.detail.calc, v = function (k) { return x ? x.sums[k] : ''; };
+    pdfUrls.push(l.pdfUrl || '');
     return [c.life || '', c.initials.join('/') + (c.machines.length ? '（' + c.machines.join('/') + '専用）' : ''),
       c.type, (c.frame || '') + (c.frameGuess ? '（推定）' : ''), c.boards.join(' / '),
       c.variant, c.gen || '', c.kind || '', c.channel || '',
       l.quoteNo || '', l.date || '', l.amount || '',
+      '', // 見積書リンク列（後で HYPERLINK を設定）
       v('材料費'), v('Assy費'), v('組立'), v('検査'), v('梱包'), v('輸送費'),
       x ? x.sub : '', v('管理費'), x ? x.profit : '', v('レーザーマーキング'), v('値引き'), x ? x.total : '',
       c.count, l.subject || ''];
@@ -440,9 +444,21 @@ function _aqExportSheet(ss, now) {
   sh.getRange(1, 1, 1, H.length).setValues([H]).setBackground('#FFF3E0').setFontWeight('bold').setFontSize(10).setWrap(true);
   if (rows.length) {
     sh.getRange(2, 1, rows.length, H.length).setNumberFormat('@');
-    // 金額系の列を数値フォーマットに
-    [12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24].forEach(function (c) { sh.getRange(2, c, rows.length, 1).setNumberFormat('#,##0'); });
+    // 金額系の列を数値フォーマットに（12=金額, 14〜25=内訳）
+    [12, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25].forEach(function (c) { sh.getRange(2, c, rows.length, 1).setNumberFormat('#,##0'); });
     sh.getRange(2, 1, rows.length, H.length).setValues(rows);
+    // 金額列（12列目）と見積書列（13列目）にハイパーリンクを設定
+    pdfUrls.forEach(function (url, i) {
+      if (!url) return;
+      var row = i + 2;
+      // 金額セルをリンク化
+      var amt = sh.getRange(row, 12).getValue();
+      if (amt) {
+        sh.getRange(row, 12).setFormula('=HYPERLINK("' + url + '",' + amt + ')').setFontColor('#1D4ED8');
+      }
+      // 見積書列にリンクアイコン
+      sh.getRange(row, 13).setFormula('=HYPERLINK("' + url + '","📄 見積書")').setFontColor('#1D4ED8');
+    });
     sh.getRange(1, 1, rows.length + 1, H.length).createFilter();
     // 区分列（6列目）に条件付き書式
     var col6 = sh.getRange(2, 6, rows.length, 1);
@@ -454,6 +470,7 @@ function _aqExportSheet(ss, now) {
     ]);
   }
   sh.setFrozenRows(1); sh.setFrozenColumns(2);
+  sh.setColumnWidth(13, 100); // 見積書列の幅
   sh.getRange(1, H.length + 2).setValue('最終更新: ' + now + '（見積管理VR3からの転記）');
   return rows.length;
 }
@@ -468,12 +485,27 @@ function _aqWriteSheets(comps, plans) {
     sh.setFrozenRows(1);
     sh.getRange(1, headers.length + 2).setValue('最終更新: ' + now);
   };
-  write(AQ_SHEET_COMP, ['状態', '頭文字', '種類', '枠構成', '使用基板', '区分', '世代', '新品/中古', '商流', '最新見積No', '提出日', '金額'].concat(AD_SUB).concat(['小計', '管理費', '利益', 'レーザーマーキング', '値引き', '内訳合計', '見積書PDF', '見積件数', '件名']),
+  var compHeaders = ['状態', '頭文字', '種類', '枠構成', '使用基板', '区分', '世代', '新品/中古', '商流', '最新見積No', '提出日', '金額'].concat(AD_SUB).concat(['小計', '管理費', '利益', 'レーザーマーキング', '値引き', '内訳合計', '見積書PDF', '見積件数', '件名']);
+  var compPdfUrls = [];
+  write(AQ_SHEET_COMP, compHeaders,
     comps.map(function (c) {
       var l = c.latest || {}, x = c.detail && c.detail.calc, v = function (k) { return x ? x.sums[k] : ''; };
+      compPdfUrls.push(l.pdfUrl || '');
       return [c.life || '', c.initials.join('/') + (c.machines.length ? '（' + c.machines.join('/') + '専用）' : ''), c.type, (c.frame || '') + (c.frameGuess ? '（推定）' : ''), c.boards.join(' / '), c.variant, c.gen || '', c.kind || '', c.channel || '', l.quoteNo || '', l.date || '', l.amount || '']
         .concat(AD_SUB.map(v)).concat([x ? x.sub : '', v('管理費'), x ? x.profit : '', v('レーザーマーキング'), v('値引き'), x ? x.total : '', l.pdfUrl || '', c.count, l.subject || '']);
     }));
+  // 金額列（12列目）をPDFリンク化、見積書PDF列（24列目）もリンク化
+  var compSh = ss.getSheetByName(AQ_SHEET_COMP);
+  if (compSh && compPdfUrls.length) {
+    var pdfCol = compHeaders.indexOf('見積書PDF') + 1; // 見積書PDF の列番号
+    compPdfUrls.forEach(function (url, i) {
+      if (!url) return;
+      var row = i + 2;
+      var amt = compSh.getRange(row, 12).getValue();
+      if (amt) compSh.getRange(row, 12).setFormula('=HYPERLINK("' + url + '",' + amt + ')').setFontColor('#1D4ED8');
+      if (pdfCol) compSh.getRange(row, pdfCol).setFormula('=HYPERLINK("' + url + '","📄 PDF")').setFontColor('#1D4ED8');
+    });
+  }
   write(AQ_SHEET_PLAN, ['機種', '頭文字', '得意先', 'タイトル', '販売時期', '枠構成', '種類', '使用基板', '世代', '必要区分', '商流', '見積要否', '見積状況', '見積（区分:見積No 金額 提出日）', '基準日程', '基準日', '提出期限', '残り日数', '進捗ステータス'],
     plans.map(function (p) {
       return [p.machine, p.initial || '', p.customer, p.title, p.sales, p.frame || '', p.type, p.boards, (p.gen || '') + (p.genGuess ? '（推定）' : ''), p.kind || '', p.channel || '', p.needQuote || '', p.status,

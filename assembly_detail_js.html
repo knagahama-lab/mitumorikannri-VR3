@@ -129,7 +129,7 @@ function aqRenderComp(el, d) {
           + _aqTd(ed(ci, 'amount', l.amount ? Number(l.amount).toLocaleString('ja-JP', { maximumFractionDigits: 2 }) : '', '—', '84px', e.amount), 'background:#fef9c3;')
           + d.subSections.map(function (k) { return num(x ? x.sums[k] : ''); }).join('') + num(x ? x.sub : '') + num(x ? x.sums['管理費'] : '') + num(x ? x.profit : '') + num(x ? x.sums['レーザーマーキング'] : '') + num(x ? x.sums['値引き'] : '')
           + _aqTd((x ? '<b style="' + (diff ? 'color:#dc2626;' : '') + '"' + (diff ? ' title="見積金額と一致しません"' : '') + '>' + _adFmt(x.total) + (diff ? ' ⚠' : '') + '</b> ' : '') + '<button class="btn btn-outline btn-sm" style="padding:1px 6px;" onclick="aqDetail(' + ci + ')">' + (x ? '✏️' : '＋内訳') + '</button>', 'white-space:nowrap;text-align:right;')
-          + _aqTd(_aqPdf(l.pdfUrl)) + _aqTd(ed(ci, 'subject', l.subject || '', '', '240px', e.subject))
+          + _aqTd(_aqPdf(l.pdfUrl) + ' <a href="javascript:void(0)" onclick="aqImportQuote(' + ci + ')" title="見積書PDFをインポート" style="font-size:11px;color:#0369a1;">📥</a>') + _aqTd(ed(ci, 'subject', l.subject || '', '', '240px', e.subject))
           + _aqTd(c.future ? '<input value="' + _esc(c.useFor || '') + '" placeholder="関連機種" onchange="aqEdit(' + ci + ',\'machines\',this)" style="width:110px;padding:2px 4px;font-size:11px;"><br><input value="' + _esc(c.memo || '') + '" placeholder="メモ" onchange="aqEdit(' + ci + ',\'memo\',this)" style="width:110px;padding:2px 4px;font-size:11px;margin-top:2px;">' : c.count + '件' + (hist ? '<details><summary style="cursor:pointer;font-size:11px;">過去</summary><div style="font-size:11px;white-space:nowrap;">' + hist + '</div></details>' : '') + (used[l.quoteNo] ? '<div style="font-size:11px;color:#475569;">' + _esc(used[l.quoteNo].join('、')) + '</div>' : '')) + '</tr>';
       }).join('') + '</tbody></table></div><div style="font-size:11px;color:#64748b;margin-top:4px;">「過去」にした見積は機種別の予定で使いません。枠構成は PFK25/PFK30 のように複数入れられます。世代は「AG6RとAG5」も選べます（両方の機種に使える見積として扱います）。枠の色：青＝保存中、オレンジ＝手で直して保存済み、赤＝保存できていない。種類・基板・区分・枠構成・頭文字の変更は、↻ 再集計 で並びとまとまりに反映されます。</div>';
 }
@@ -282,8 +282,12 @@ function aqRenderPrice(el, d) {
   var cell = function (x, base) {
     if (!x) return '<span style="color:#cbd5e1;">—</span>';
     var l = x.c.latest, df = base && base !== x && base.c.latest.amount && l.amount ? l.amount - base.c.latest.amount : null;
-    return '<div style="font-weight:700;font-size:13px;">' + _aqYen(l.amount) + (df !== null ? ' <small style="color:' + (df > 0 ? '#b91c1c' : '#166534') + ';">' + (df > 0 ? '+' : '') + df.toLocaleString() + '</small>' : '') + '</div><div style="font-size:11px;color:#475569;">' + (x.c.life === '未来' ? '<span style="background:#dbeafe;color:#1e40af;padding:0 4px;border-radius:3px;">未来' + (x.c.deadline ? ' 期限' + _esc(x.c.deadline) : '') + '</span> ' : '') + _esc(l.quoteNo || '') + ' ' + _esc(l.date || '') + ' ' + _aqPdf(l.pdfUrl)
-      + ' <a href="javascript:void(0)" onclick="aqDetail(' + x.i + ')">' + (x.c.detail ? '内訳' : '＋内訳') + '</a></div>';
+    var amtHtml = l.pdfUrl
+      ? '<a href="' + _esc(l.pdfUrl) + '" target="_blank" style="color:#1d4ed8;text-decoration:none;">' + _aqYen(l.amount) + '</a>'
+      : _aqYen(l.amount);
+    return '<div style="font-weight:700;font-size:13px;">' + amtHtml + (df !== null ? ' <small style="color:' + (df > 0 ? '#b91c1c' : '#166534') + ';">' + (df > 0 ? '+' : '') + df.toLocaleString() + '</small>' : '') + '</div><div style="font-size:11px;color:#475569;">' + (x.c.life === '未来' ? '<span style="background:#dbeafe;color:#1e40af;padding:0 4px;border-radius:3px;">未来' + (x.c.deadline ? ' 期限' + _esc(x.c.deadline) : '') + '</span> ' : '') + _esc(l.quoteNo || '') + ' ' + _esc(l.date || '') + ' ' + _aqPdf(l.pdfUrl)
+      + ' <a href="javascript:void(0)" onclick="aqDetail(' + x.i + ')">' + (x.c.detail ? '内訳' : '＋内訳') + '</a>'
+      + ' <a href="javascript:void(0)" onclick="aqImportQuote(' + x.i + ')" title="この区分の見積書をインポート" style="color:#0369a1;">📥取込</a></div>';
   };
   var last = null;
   el.innerHTML = _adLifeBar(d) + _adInitBar(d.comps.map(function (c) { return c.initials; })) + _adFrameBar(d) + '<div style="font-size:12px;color:#475569;margin-bottom:6px;">同じ頭文字・枠構成・基板の組み合わせごとに、区分による価格の違いを並べています（小さい数字は全新品との差）。「—」はその区分の見積が無いことを表します。</div>'
@@ -573,5 +577,31 @@ function aqHwPage(tc, vp, kind) {
     out.push(o);
   });
   return { kind: kind, rows: out };
+}
+
+// ── 区分別の価格表から見積書PDFをインポート ──
+function aqImportQuote(ci) {
+  var c = AQ.data.comps[ci]; if (!c) return;
+  var l = c.latest || {};
+  var label = [c.type, c.variant, c.boards.join('/'), c.initials.join('/'), l.quoteNo].filter(String).join(' ');
+  var inp = document.createElement('input');
+  inp.type = 'file'; inp.accept = '.pdf';
+  inp.onchange = function () {
+    var f = inp.files[0]; if (!f) return;
+    if (f.size > 20 * 1024 * 1024) { showToast('ファイルが大きすぎます（20MB以下にしてください）', true); return; }
+    showToast('📤 見積書をアップロード中…「' + f.name + '」');
+    var reader = new FileReader();
+    reader.onload = function (e) {
+      var base64 = e.target.result.split(',')[1];
+      _adApi('uploadPdf', { base64Data: base64, fileName: f.name, docType: 'quote' }, function (res) {
+        showToast('✅ 見積書を取り込みました。再集計します…');
+        aqLoad();
+      }, function (err) {
+        showToast('❌ 取込失敗: ' + (err || '不明なエラー'), true);
+      });
+    };
+    reader.readAsDataURL(f);
+  };
+  inp.click();
 }
 </script>
