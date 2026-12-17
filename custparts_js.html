@@ -140,7 +140,7 @@ function cpmQtySync() {
   _ofApi('cpmQtySync', {}, r => {
     cpmLoad();
     if (r.warn) { alert('客先マスタ（システム）の発注数は更新しました（' + r.master.rows + '品番）。\n\n共有スプレッドシートには書き込めませんでした：\n' + r.warn); return; }
-    showToast('発注数を更新しました：システム ' + r.master.rows + '品番 ／ 共有シート「' + r.ext.name + '」 ' + r.ext.hit + '品番');
+    showToast('発注数を更新しました：システム ' + r.master.rows + '品番 ／ 共有シート「' + r.ext.name + '」' + (r.ext.formula ? 'に累計発注数の列を表示' : ' ' + r.ext.hit + '品番'));
   });
 }
 

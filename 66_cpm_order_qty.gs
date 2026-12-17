@@ -5,6 +5,7 @@
 //   ・客先品番マスタ（システム）：空欄の「前回数量」を注文書から補い、25列目に「累計発注数」を書く
 //   ・共有スプレッドシートの客先マスタ（CQ_EXT_ID / CQ_EXT_GID）：見出しから部品コードの列を探し、
 //     「前回の発注数」「累計発注数」「前回の発注日」の列に書く。列が無ければ右端に追加する（既存の列・行は変更しない）
+//     そのシートが IMPORTRANGE で客先品番マスタを映している場合は、値ではなく「累計発注数」の列を映す関数を右隣に足す
 //   ・数えるのは有効な注文書だけ（キャンセル・再発行前・数量訂正前の行は除く。65 の _diOrders と同じ）
 //   1時間ごと（cpmDedupeHourly の後）と、客先部品コード画面の「🔢 発注数を更新」で実行
 // ============================================================
@@ -50,12 +51,44 @@ function _cqMaster(T) {
   return { rows: tot.filter(function (x) { return x[0] !== ''; }).length, filled: filled };
 }
 
+/**
+ * 客先品番マスタを IMPORTRANGE で映しているシート：累計発注数の列も同じ関数で映す
+ *   前回数量・前回発注日は元の範囲（A:T）に入っているので足さない。値で書くと行の増減でずれるため関数にする
+ */
+function _cqImportRange(sh, width) {
+  var top = Math.min(5, sh.getLastRow()), fs = sh.getRange(1, 1, top, width).getFormulas(), src = null, done = false;
+  var letter = 'Y', want = CPM_SHEET + '!' + letter + ':' + letter;   // CQ_COL_TOTAL（25列目）
+  fs.forEach(function (r, i) { r.forEach(function (f, c) {
+    if (!/IMPORTRANGE/i.test(f) || f.indexOf(CPM_SHEET) < 0) return;
+    if (f.indexOf(want) >= 0) done = true;
+    else if (!src) src = { r: i + 1, c: c + 1, f: f };
+  }); });
+  if (!src && !done) return null;
+  if (!done) {
+    var m = src.f.match(/IMPORTRANGE\(\s*"([^"]+)"/i); if (!m) throw new Error('共有シート「' + sh.getName() + '」の IMPORTRANGE を読み取れません: ' + src.f);
+    // 前の版が値で書いた列（見出しがこちらの3つ）があれば消す
+    var head = sh.getRange(src.r, 1, 1, width).getValues()[0], rows = sh.getMaxRows() - src.r + 1;
+    var old = head.map(function (h, c) { return CQ_EXT_HEADS.indexOf(String(h)) >= 0 ? c + 1 : 0; }).filter(Number);
+    old.forEach(function (c) { sh.getRange(src.r, c, rows, 1).clearContent(); });
+    var at = old.length ? old[0] : width + 1;
+    if (sh.getMaxColumns() < at) sh.insertColumnsAfter(sh.getMaxColumns(), at - sh.getMaxColumns());
+    var like = src.c + CPM.LAST_QTY;   // 「前回数量」の列の見た目に合わせる
+    sh.getRange(src.r, like, rows, 1).copyTo(sh.getRange(src.r, at, rows, 1), SpreadsheetApp.CopyPasteType.PASTE_FORMAT, false);
+    sh.getRange(src.r + 1, at, rows - 1, 1).setNumberFormat('#,##0');
+    sh.getRange(src.r, at).setFormula('=IMPORTRANGE("' + m[1] + '", "' + want + '")');
+    sh.setColumnWidth(at, 80);
+    SpreadsheetApp.flush();
+  }
+  return { name: sh.getName(), rows: sh.getLastRow() - 1, formula: true };
+}
+
 /** 共有スプレッドシートの客先マスタ */
 function _cqExternal(T) {
   var sh = SpreadsheetApp.openById(CQ_EXT_ID).getSheets().filter(function (s) { return s.getSheetId() === CQ_EXT_GID; })[0];
   if (!sh) throw new Error('共有スプレッドシートに対象のシート（gid=' + CQ_EXT_GID + '）がありません');
   var last = sh.getLastRow(), width = sh.getLastColumn(), tag = '共有シート「' + sh.getName() + '」';
   if (last < 2) throw new Error(tag + 'にデータがありません');
+  var im = _cqImportRange(sh, width); if (im) return im;
   var v = sh.getRange(1, 1, last, width).getValues(), hi = -1, cc = -1, nc = -1;
   var norm = function (x) { return String(x == null ? '' : x).normalize('NFKC').replace(/\s/g, ''); };
   var find = function (row, re) { for (var c = 0; c < row.length; c++) if (re.test(norm(row[c]))) return c; return -1; };

@@ -93,7 +93,9 @@ function apiCpmDedupe(p) {
 function cpmDedupeHourly() {
   try {
     var props = PropertiesService.getScriptProperties(), now = Date.now();
-    if (now - Number(props.getProperty(CPM_DEDUPE_PROP) || 0) < 3600 * 1000) return;
+    var first = props.getProperty('CQ_EXT_VER') !== '2';   // 共有シートへの列追加は、1時間を待たず次の実行で行う
+    if (!first && now - Number(props.getProperty(CPM_DEDUPE_PROP) || 0) < 3600 * 1000) return;
+    props.setProperty('CQ_EXT_VER', '2');
     props.setProperty(CPM_DEDUPE_PROP, String(now));
     apiCpmDedupe({ auto: true });
     apiCpmQtySync();   // 客先マスタの発注数（66_cpm_order_qty.gs）
