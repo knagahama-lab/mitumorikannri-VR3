@@ -308,7 +308,7 @@ function _cpExportSheet(ss, now) {
 //   客先コード × 注文書ごとに1行。納品指示書スプレッド側で
 //   VLOOKUP / IMPORTRANGE で注文番号・単価・数量・発行日を引ける
 // ------------------------------------------------------------
-var CP_ORD_HEADERS = ['客先部品コード', '品名', '注文書番号', '単価', '発注数量', '発注日', '納入日', '機種コード', '見積No', '注文PDF', '管理ID', '伝票番号'];
+var CP_ORD_HEADERS = ['客先部品コード', '品名', '注文書番号', '注文単価', '弊社売価', '単価チェック', '発注数量', '発注日', '納入日', '機種コード', '見積No', '注文PDF', '管理ID', '伝票番号'];
 function _cpOrderExportSheet(ss, now) {
   var lines = _cpmOrderLines();
   // 有効な注文書だけ（キャンセル等は除く）
@@ -321,11 +321,21 @@ function _cpOrderExportSheet(ss, now) {
     var code = l.code || '';
     var m = code ? master[code] : null;
     var quoteNo = m ? (m.newQuoteNo || m.quoteNo || '') : (l.linkedQuote || '');
+    var sellPrice = m ? (m.newPrice || m.quotePrice || m.lastPrice || '') : '';
+    var orderPrice = l.price || '';
+    var priceCheck = '';
+    if (sellPrice && orderPrice) {
+      priceCheck = Number(sellPrice) === Number(orderPrice) ? '一致' : '不一致';
+    } else if (orderPrice && !sellPrice) {
+      priceCheck = '価格表なし';
+    }
     rows.push([
       code,                                    // 客先部品コード
       l.name || '',                            // 品名
       l.orderNo || '',                         // 注文書番号
-      l.price || '',                           // 単価
+      orderPrice,                              // 注文単価
+      sellPrice,                               // 弊社売価（価格表から）
+      priceCheck,                              // 単価チェック
       l.qty || '',                             // 発注数量
       l.orderDate || '',                       // 発注日
       l.delivery ? _cpDate(l.delivery) : '',   // 納入日
@@ -345,21 +355,25 @@ function _cpOrderExportSheet(ss, now) {
   sh.getRange(1, 1, 1, H.length).setValues([H]).setBackground('#E0F2FE').setFontWeight('bold').setFontSize(10).setWrap(true);
   if (rows.length) {
     sh.getRange(2, 1, rows.length, H.length).setNumberFormat('@');
-    sh.getRange(2, 4, rows.length, 1).setNumberFormat('#,##0');   // 単価
-    sh.getRange(2, 5, rows.length, 1).setNumberFormat('#,##0');   // 数量
+    sh.getRange(2, 4, rows.length, 2).setNumberFormat('#,##0');   // 注文単価・弊社売価
+    sh.getRange(2, 7, rows.length, 1).setNumberFormat('#,##0');   // 数量
     sh.getRange(2, 1, rows.length, H.length).setValues(rows);
     sh.getRange(1, 1, rows.length + 1, H.length).createFilter();
-    // 条件付き書式：単価が空 → 薄い赤
-    var rng = sh.getRange(2, 4, rows.length, 1);
+    // 条件付き書式
+    var chkRng = sh.getRange(2, 6, rows.length, 1);
+    var sellRng = sh.getRange(2, 5, rows.length, 1);
     sh.setConditionalFormatRules([
-      SpreadsheetApp.newConditionalFormatRule().whenCellEmpty().setBackground('#FEE2E2').setRanges([rng]).build(),
+      SpreadsheetApp.newConditionalFormatRule().whenTextEqualTo('不一致').setBackground('#FEE2E2').setFontColor('#B91C1C').setRanges([chkRng]).build(),
+      SpreadsheetApp.newConditionalFormatRule().whenTextEqualTo('一致').setBackground('#DCFCE7').setFontColor('#166534').setRanges([chkRng]).build(),
+      SpreadsheetApp.newConditionalFormatRule().whenTextEqualTo('価格表なし').setBackground('#FEF9C3').setFontColor('#92400E').setRanges([chkRng]).build(),
+      SpreadsheetApp.newConditionalFormatRule().whenCellEmpty().setBackground('#FEE2E2').setRanges([sellRng]).build(),
     ]);
   }
   sh.setFrozenRows(1); sh.setFrozenColumns(2);
-  [120, 280, 100, 80, 80, 90, 90, 80, 90, 60, 60, 80].forEach(function (w, i) { sh.setColumnWidth(i + 1, w); });
+  [120, 280, 100, 80, 80, 70, 80, 90, 90, 80, 90, 60, 60, 80].forEach(function (w, i) { sh.setColumnWidth(i + 1, w); });
   // 注文PDF列にHYPERLINK
   if (rows.length) {
-    var pdfCol = 10;
+    var pdfCol = 12;
     rows.forEach(function (r, i) {
       if (r[pdfCol - 1] && /^https?:/.test(r[pdfCol - 1])) {
         sh.getRange(i + 2, pdfCol).setFormula('=HYPERLINK("' + r[pdfCol - 1].replace(/"/g, '""') + '","📄PDF")');
