@@ -296,6 +296,7 @@ function _cpmOrderLines() {
       lineNo: Number(r[ORDER_COLS.LINE_NO - 1]) || 0, qty: Number(r[ORDER_COLS.QTY - 1]) || 0, price: Number(r[ORDER_COLS.UNIT_PRICE - 1]) || 0,
       linkedQuote: String(r[ORDER_COLS.LINKED_QUOTE - 1] || m.quoteNo || ''), orderPdfUrl: String(r[ORDER_COLS.PDF_URL - 1] || m.orderPdfUrl || ''),
       client: m.client || '', clientKey: _cpmClientKey(m.client || ''),
+      status: m.status || '', slipNo: String(r[ORDER_COLS.ORDER_SLIP_NO - 1] || ''), delivery: r[ORDER_COLS.FIRST_DELIVERY - 1], dest: String(r[ORDER_COLS.DELIVERY_DEST - 1] || ''),   // 65_delivery_instruction.gs
     };
   });
 }

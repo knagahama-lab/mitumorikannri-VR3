@@ -110,6 +110,10 @@ function handleApiRequest(action, payload) {
       case 'compExport':          res = apiCompExport(); break;
       case 'compCfgSave':         res = apiCompCfgSave(payload); break;
       case 'compDeleteModel':     res = apiCompDeleteModel(payload); break;
+      case 'diList':              res = apiDiList(); break;                 // 65_delivery_instruction.gs 納入指示書⇔注文書
+      case 'diImport':            res = apiDiImport(payload); break;
+      case 'diItemSave':          res = apiDiItemSave(payload); break;
+      case 'diMetaSave':          res = apiDiMetaSave(payload); break;
       case 'shipCheck':           res = apiShipCheck(payload); break;       // 59_ship_check.gs 出荷明細の単価照合
       case 'shipMap':             res = apiShipMap(payload); break;
       case 'cpmExcel':            res = apiCpmExcel(payload); break;        // 58_cpm_excel.gs オフライン用Excel

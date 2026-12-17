@@ -1,0 +1,31 @@
+<!-- 納入指示書 ⇔ 注文書（65_delivery_instruction.gs） -->
+<div id="page-deliveryinst" class="page">
+  <div class="page-heading" style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:10px;margin-bottom:12px;">
+    <div>
+      <h2>📋 納入指示書 ⇔ 注文書</h2>
+      <div style="font-size:12px;color:var(--text-muted);margin-top:2px;">お客様の納入指示書を取り込むと、客先部品コードごとに「発注された台数」と「届いている注文書の台数」を比べて、注文書が来ているか判定します。</div>
+    </div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+      <input id="di-model-in" placeholder="機種（空欄なら自動）" style="width:140px;font-size:12px;padding:5px 8px;border:1px solid var(--border);border-radius:6px;">
+      <button class="btn btn-primary btn-sm" onclick="document.getElementById('di-file').click()">📤 納入指示書（xlsx）を取り込む</button>
+      <input type="file" id="di-file" accept=".xlsx" style="display:none;" onchange="diImport()">
+      <a id="di-sheet" class="btn btn-outline btn-sm" target="_blank" style="display:none;color:#15803d;border-color:#15803d;">📗 スプレッドシート</a>
+      <button class="btn btn-outline btn-sm" onclick="diLoad()">↻</button>
+    </div>
+  </div>
+  <div id="di-body"><div class="loading">読み込み中...</div></div>
+</div>
+<style>
+  #di-body table.di{ border-collapse:collapse; width:100%; background:#fff; font-size:12px; }
+  #di-body table.di th{ background:#1e3a8a; color:#fff; font-weight:600; padding:5px 8px; border:1px solid #475569; white-space:nowrap; }
+  #di-body table.di td{ padding:5px 8px; border:1px solid #cbd5e1; vertical-align:middle; }
+  #di-body table.di td.n{ text-align:right; white-space:nowrap; font-variant-numeric:tabular-nums; }
+  #di-body table.di tr.it{ cursor:pointer; }
+  #di-body table.di tr.it:hover td{ background:#f8fafc; }
+  #di-body table.di td.hl{ background:#ffff00 !important; font-weight:700; }
+  #di-body .di-j{ display:inline-block; padding:2px 9px; border-radius:10px; font-weight:700; font-size:11.5px; white-space:nowrap; border:1px solid; }
+  #di-body .di-d{ background:#f8fafc; padding:10px 12px; }
+  #di-body .di-d table{ border-collapse:collapse; background:#fff; font-size:11.5px; }
+  #di-body .di-d table td, #di-body .di-d table th{ padding:3px 7px; border:1px solid #e2e8f0; white-space:nowrap; }
+  #di-body .di-d table th{ background:#f1f5f9; color:#334155; }
+</style>

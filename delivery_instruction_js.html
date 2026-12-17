@@ -1,0 +1,128 @@
+<script>
+// ============================================================
+// delivery_instruction_js.html — 納入指示書 ⇔ 注文書（65_delivery_instruction.gs）
+// ============================================================
+var DI = { models: null, model: '', only: '', open: '', busy: false };
+var DI_COL = { '注文書あり': ['#dcfce7', '#166534'], '要確認': ['#fef9c3', '#854d0e'], '不足': ['#fee2e2', '#b91c1c'], '注文書なし': ['#fecaca', '#991b1b'], '指示のみ': ['#ffedd5', '#9a3412'], '対象外': ['#f1f5f9', '#64748b'] };
+var DI_ICON = { '注文書あり': '✅', '要確認': '❓', '不足': '⚠️', '注文書なし': '❌', '指示のみ': '📝', '対象外': '－' };
+var DI_KIND = { own: 'この機種', common: '機種共通', other: '他機種', before: '開始日より前', old: '再発行前', struck: '訂正前の行', cancel: 'キャンセル' };
+
+(function () {
+  var at = DEFAULT_MENU.findIndex(function (m) { return m.id === 'custparts'; });
+  DEFAULT_MENU.splice(at >= 0 ? at + 1 : DEFAULT_MENU.length, 0, { id: 'deliveryinst', icon: '📋', label: '納入指示書⇔注文書', section: 'マスタ管理', visible: true });
+  PAGE_TITLES.deliveryinst = '納入指示書 ⇔ 注文書';
+  var orig = showPage;
+  showPage = function (name) { orig(name); if (name === 'deliveryinst') diLoad(); };
+})();
+
+function _diQ(s) { return _esc(String(s == null ? '' : s)).replace(/"/g, '&quot;').replace(/'/g, '&#39;'); }
+function _diN(v) { return v === '' || v === null || v === undefined ? '' : Number(v).toLocaleString(); }
+function _diMD(d) { var m = String(d || '').match(/^\d{4}\/0?(\d+)\/0?(\d+)/); return m ? m[1] + '/' + m[2] : ''; }
+function _diSet(r) {
+  DI.models = r.models || [];
+  if (r.model) DI.model = r.model;
+  if (!DI.models.some(function (m) { return m.model === DI.model; })) DI.model = DI.models.length ? DI.models[0].model : '';
+  var a = document.getElementById('di-sheet'); if (a) { a.style.display = r.sheetUrl ? '' : 'none'; if (r.sheetUrl) a.href = r.sheetUrl; }
+  if (r.warn) showToast(r.warn, true);
+  diRender();
+}
+function _diBusy(t) { DI.busy = !!t; var el = document.getElementById('di-busy'); if (el) el.textContent = t || ''; }
+
+function diLoad() {
+  var b = document.getElementById('di-body');
+  if (!DI.models) b.innerHTML = '<div class="loading"><div class="spinner"></div><br>注文書と照合しています...</div>';
+  _cpApi('diList', {}, _diSet, function (r) { if (!DI.models) b.innerHTML = '<div class="loading" style="color:var(--danger);">⚠️ ' + _esc((r && (r.error || r.message)) || '読み込めませんでした') + '<br><button class="btn btn-outline btn-sm" onclick="diLoad()">↻ もう一度</button></div>'; });
+}
+
+function diImport(force) {
+  var inp = document.getElementById('di-file'), f = force || inp.files[0]; if (!f) return;
+  inp.value = '';
+  var b = document.getElementById('di-body');
+  b.innerHTML = '<div class="loading"><div class="spinner"></div><br>「' + _esc(f.name) + '」を読み込んで、注文書と照合しています…（30秒〜1分ほど）</div>';
+  var rd = new FileReader();
+  rd.onload = function (ev) {
+    google.script.run.withSuccessHandler(function (r) {
+      if (r && r.success) { document.getElementById('di-model-in').value = ''; DI.only = ''; DI.open = ''; showToast(r.model + '：' + r.count + '品番を取り込みました'); _diSet(r); return; }
+      if (DI.models) diRender(); else diLoad();
+      if (r && r.older) { if (confirm(r.error + '。\n\nこの古い版で置き換えますか？')) diImport(f); return; }
+      showToast((r && r.error) || '取り込めませんでした', true);
+    }).withFailureHandler(function (e) { if (DI.models) diRender(); else diLoad(); showToast(e.message || String(e), true); })
+      .handleApiRequest('diImport', { base64: ev.target.result.split(',')[1], fileName: f.name, model: document.getElementById('di-model-in').value.trim(), force: !!force });
+  };
+  rd.readAsDataURL(f);
+}
+
+function diRender() {
+  var b = document.getElementById('di-body'); if (!b || !DI.models) return;
+  if (!DI.models.length) {
+    b.innerHTML = '<div class="loading">まだ納入指示書がありません。<br>右上の「📤 納入指示書（xlsx）を取り込む」から、お客様の納入指示書を選んでください。<br><span style="font-size:11.5px;">zip・パスワード付きのファイルは、解凍した xlsx を選びます</span></div>';
+    return;
+  }
+  var m = DI.models.filter(function (x) { return x.model === DI.model; })[0];
+  var tabs = DI.models.map(function (x, i) {
+    var ng = (x.summary['不足'] || 0) + (x.summary['注文書なし'] || 0), q = x.summary['要確認'] || 0;
+    return '<button class="btn btn-sm ' + (x === m ? 'btn-primary' : 'btn-outline') + '" onclick="DI.model=DI.models[' + i + '].model;DI.only=\'\';DI.open=\'\';diRender()">' + _esc(x.model)
+      + (ng ? ' <span style="background:#dc2626;color:#fff;border-radius:8px;padding:0 6px;font-size:10.5px;">' + ng + '</span>' : '') + (q ? ' <span style="background:#facc15;color:#713f12;border-radius:8px;padding:0 6px;font-size:10.5px;">' + q + '</span>' : '') + '</button>';
+  }).join(' ');
+  var chips = ['注文書なし', '不足', '要確認', '指示のみ', '注文書あり', '対象外'].filter(function (k) { return m.summary[k]; }).map(function (k) {
+    var c = DI_COL[k], on = DI.only === k;
+    return '<button class="btn btn-sm" style="padding:3px 10px;background:' + (on ? c[1] : c[0]) + ';color:' + (on ? '#fff' : c[1]) + ';border:1px solid ' + c[1] + ';" onclick="DI.only=DI.only===\'' + k + '\'?\'\':\'' + k + '\';diRender()">' + DI_ICON[k] + ' ' + k + ' ' + m.summary[k] + '</button>';
+  }).join(' ');
+  var items = m.items.filter(function (x) { return DI.only ? x.judge === DI.only : x.judge !== '対象外'; });
+  var ist = 'font-size:12px;padding:3px 6px;border:1px solid var(--border);border-radius:6px;';
+  var chg = function (now, prev) { if (prev === '' || prev === undefined || prev === null || Number(prev) === Number(now)) return ''; var d = Number(now) - Number(prev); return '<div style="font-size:10.5px;color:' + (d > 0 ? '#b91c1c' : '#2563eb') + ';">前回比 ' + (d > 0 ? '+' : '') + _diN(d) + '</div>'; };
+  var html = '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;">' + tabs + '</div>'
+    + '<div style="display:flex;gap:6px 16px;flex-wrap:wrap;align-items:center;background:#fff;border:1px solid var(--border);border-radius:8px;padding:8px 12px;margin-bottom:10px;font-size:12px;">'
+    + '<div><b style="font-size:14px;">' + _esc(m.model) + '</b>　' + _esc(m.title) + '<div style="color:var(--text-muted);font-size:11px;">' + _esc(m.fileName) + '（取込 ' + _esc(m.importedAt) + '）' + (m.prevFile ? '　前回：' + _esc(m.prevFile) : '') + '</div></div><span style="flex:1"></span>'
+    + '<label title="この日以降に発行された注文書だけを数えます（最初の値は、指示書の1回目の発注判断日）">集計開始日 <input type="date" id="di-start" value="' + _diQ(String(m.start || '').replace(/\//g, '-')) + '" style="' + ist + '"></label>'
+    + '<label title="注文書の「機種コード」がこれと同じものを、この機種の注文書として数えます。複数はカンマ区切り">注文書の機種コード <input id="di-alias" value="' + _diQ(m.alias) + '" style="' + ist + 'width:110px;"></label>'
+    + '<button class="btn btn-outline btn-sm" onclick="diMeta()">保存して再照合</button><button class="btn btn-outline btn-sm" style="color:#64748b;" onclick="diClose()">この機種を終了</button></div>'
+    + '<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:8px;">' + chips + ' <span id="di-busy" style="font-size:12px;color:#2563eb;"></span></div>'
+    + '<div style="overflow-x:auto;"><table class="di"><thead><tr><th rowspan="2">判定</th><th rowspan="2">客先部品コード</th><th rowspan="2">品名</th><th colspan="3">納入指示書</th><th colspan="3">注文書</th><th rowspan="2">確認すること</th></tr>'
+    + '<tr><th>発注累計</th><th>納入指示累計</th><th>繰越注残</th><th>届いた台数</th><th>過不足</th><th>注文書</th></tr></thead><tbody>'
+    + items.map(function (x) {
+      var c = DI_COL[x.judge], ng = x.need && x.judge !== '注文書あり', on = x.orders.filter(function (o) { return o.on; });
+      var pdf = on.slice(0, 4).map(function (o) { return /^https?:/.test(o.url) ? '<a href="' + _diQ(o.url) + '" target="_blank" onclick="event.stopPropagation()">📦 ' + _esc(o.no) + '</a>' : _esc(o.no); }).join('<br>') + (on.length > 4 ? '<br>ほか' + (on.length - 4) + '件' : '');
+      return '<tr class="it" onclick="DI.open=DI.open===\'' + x.code + '\'?\'\':\'' + x.code + '\';diRender()">'
+        + '<td style="text-align:center;"><span class="di-j" style="background:' + c[0] + ';color:' + c[1] + ';border-color:' + c[1] + '55;">' + DI_ICON[x.judge] + ' ' + x.judge + '</span></td>'
+        + '<td style="font-family:ui-monospace,Consolas,monospace;font-weight:700;white-space:nowrap;">' + (DI.open === x.code ? '▼ ' : '▶ ') + _esc(x.code) + (x.inMaster ? '' : '<div style="font-size:10.5px;color:#b45309;font-family:inherit;font-weight:400;">マスタ未登録</div>') + '</td>'
+        + '<td style="min-width:220px;">' + _esc(x.name) + '<div style="font-size:10.5px;color:var(--text-muted);">' + _esc(x.dest) + (x.quoteNo ? '　見積 ' + _esc(x.quoteNo) : '') + '</div></td>'
+        + '<td class="n" style="font-weight:700;">' + _diN(x.total) + chg(x.total, x.prevTotal) + '</td><td class="n">' + _diN(x.ins) + chg(x.ins, x.prevIns) + '</td><td class="n" style="color:#64748b;">' + (x.carry ? _diN(x.carry) : '') + '</td>'
+        + '<td class="n' + (ng ? ' hl' : '') + '" style="font-weight:700;">' + _diN(x.got) + (x.maybe ? '<div style="font-size:10.5px;color:#854d0e;font-weight:400;">共通 ' + _diN(x.maybe) + '</div>' : '') + '</td>'
+        + '<td class="n' + (ng ? ' hl' : '') + '" style="color:' + (x.diff < 0 ? '#b91c1c' : '#166534') + ';">' + (x.need ? (x.diff > 0 ? '+' : '') + _diN(x.diff) : '') + '</td>'
+        + '<td style="white-space:nowrap;font-size:11.5px;">' + pdf + '</td>'
+        + '<td style="font-size:11.5px;min-width:220px;">' + (x.shortFrom && x.need ? '<b style="color:#b91c1c;">' + _diMD(x.shortFrom) + ' の納入から注文書が足りません</b>' + (x.hint.length ? '<br>' : '') : '') + x.hint.map(_esc).join('<br>') + (x.memo ? '<div style="color:#1d4ed8;">📝 ' + _esc(x.memo) + '</div>' : '') + '</td></tr>'
+        + (DI.open === x.code ? '<tr><td colspan="10" style="padding:0;"><div class="di-d">' + _diDetail(x) + '</div></td></tr>' : '');
+    }).join('') + (items.length ? '' : '<tr><td colspan="10" style="text-align:center;color:#64748b;padding:20px;">該当する品番はありません</td></tr>') + '</tbody></table></div>'
+    + '<div style="font-size:11.5px;color:var(--text-muted);margin-top:8px;line-height:1.7;">行をクリックすると、数えた注文書と納入日ごとの指示が出ます。「機種共通」は注文書の機種コードが ＊＊＊ のもので、単価改定でまとめ直した残数が混ざるため、自動では数えません。</div>';
+  b.innerHTML = html;
+}
+
+function _diDetail(x) {
+  var rounds = x.rounds.length ? '<table><tr><th>発注</th>' + x.rounds.map(function (r) { return '<th>発注' + r.n + (r.date ? '（' + _diMD(r.date) + '）' : '') + '</th>'; }).join('') + '</tr><tr><th>台数</th>' + x.rounds.map(function (r) { return '<td style="text-align:right;">' + _diN(r.qty) + '</td>'; }).join('')
+    + '</tr><tr><th>注文書</th>' + x.rounds.map(function (r) { var ok = r.got >= r.qty; return '<td style="text-align:right;color:' + (ok ? '#166534' : '#b91c1c') + ';font-weight:700;">' + (ok ? '✅ 届いた' : r.got ? '⚠️ ' + _diN(r.got) + ' まで' : '❌ まだ') + '</td>'; }).join('') + '</tr></table>' : '';
+  var days = Object.keys(x.days).sort(), acc = 0;
+  var dt = days.length ? '<div style="overflow-x:auto;"><table><tr><th>納入日</th>' + days.map(function (d) { return '<th>' + _diMD(d) + '</th>'; }).join('') + '</tr><tr><th>指示</th>' + days.map(function (d) { return '<td style="text-align:right;">' + _diN(x.days[d]) + '</td>'; }).join('')
+    + '</tr><tr><th>累計</th>' + days.map(function (d) { acc += x.days[d]; var ng = x.need && acc > x.got + x.carry; return '<td style="text-align:right;' + (ng ? 'background:#fee2e2;color:#b91c1c;font-weight:700;' : '') + '">' + _diN(acc) + '</td>'; }).join('') + '</tr></table></div>' : '';
+  var parts = x.parts.length > 1 ? '<div style="font-size:11.5px;color:#475569;margin:4px 0;">指示書の行：' + x.parts.map(function (p) { return _esc(p.k) + ' 発注' + _diN(p.total) + (p.dup ? '（重複表示のため数えない）' : '') + '・指示' + _diN(p.ins) + (p.note ? '（' + _esc(p.note) + '）' : ''); }).join('　／　') + '</div>' : '';
+  var ord = x.orders.length ? '<table><tr><th>数える</th><th>発注日</th><th>注文書</th><th>機種コード</th><th>納入先</th><th>初回納入日</th><th>数量</th><th>単価</th><th>区分</th></tr>' + x.orders.slice(0, 40).map(function (o, i) {
+    return '<tr style="' + (o.on ? '' : 'color:#94a3b8;') + '"><td style="text-align:center;"><input type="checkbox" ' + (o.on ? 'checked' : '') + ' onchange="diPick(\'' + x.code + '\',' + i + ',this.checked)"></td><td>' + _esc(o.date) + '</td>'
+      + '<td>' + (/^https?:/.test(o.url) ? '<a href="' + _diQ(o.url) + '" target="_blank">📦 ' + _esc(o.no) + '</a>' : _esc(o.no)) + '</td><td>' + _esc(o.model) + '</td><td>' + _esc(o.dest) + '</td><td>' + _esc(o.delivery) + '</td><td style="text-align:right;font-weight:700;">' + _diN(o.qty) + '</td><td style="text-align:right;">' + _diN(o.price) + '</td>'
+      + '<td>' + DI_KIND[o.kind] + (o.manual ? '　<a href="javascript:void(0)" onclick="diPick(\'' + x.code + '\',' + i + ',\'\')" title="手で選んだ内容を消して自動判定に戻す">↩ 自動に戻す</a>' : '') + '</td></tr>';
+  }).join('') + '</table>' + (x.orders.length > 40 ? '<div style="font-size:11px;color:#64748b;">新しい順に40件まで表示</div>' : '') : '<div style="color:#b91c1c;font-size:12px;">この部品コードの注文書は、システムに1件もありません</div>';
+  return '<div style="display:flex;gap:10px 24px;flex-wrap:wrap;align-items:flex-start;">' + (rounds ? '<div><b>発注ごとの状況</b>' + rounds + '</div>' : '') + (dt ? '<div style="max-width:100%;"><b>納入日ごとの指示</b>' + dt + '</div>' : '') + '</div>' + parts
+    + '<div style="margin-top:8px;"><b>注文書</b>　<span style="font-size:11px;color:#64748b;">チェックを変えると台数と判定に反映されます</span><div style="overflow-x:auto;">' + ord + '</div></div>'
+    + '<div style="margin-top:8px;display:flex;gap:6px;align-items:center;"><b>メモ</b><input id="di-memo" value="' + _diQ(x.memo) + '" style="flex:1;max-width:520px;font-size:12px;padding:4px 8px;border:1px solid var(--border);border-radius:6px;" placeholder="例：12/20に注文書をもらう約束"><button class="btn btn-outline btn-sm" onclick="diMemo(\'' + x.code + '\')">保存</button></div>';
+}
+
+function _diSend(action, p, msg) {
+  if (DI.busy) { showToast('前の変更を保存しています。少し待ってください', true); diRender(); return; }
+  _diBusy('⏳ 保存して照合し直しています…'); p.model = DI.model;
+  _cpApi(action, p, function (r) { _diBusy(''); _diSet(r); if (!r.warn) showToast(msg); }, function () { _diBusy(''); diRender(); });
+}
+function _diItem(code) { return DI.models.filter(function (m) { return m.model === DI.model; })[0].items.filter(function (x) { return x.code === code; })[0]; }
+function diPick(code, i, v) { var s = {}; s[_diItem(code).orders[i].key] = v === '' ? '' : v ? 1 : 0; _diSend('diItemSave', { code: code, sel: s }, '注文書の選択を保存しました'); }
+function diMemo(code) { _diSend('diItemSave', { code: code, memo: document.getElementById('di-memo').value.trim() }, 'メモを保存しました'); }
+function diMeta() { _diSend('diMetaSave', { start: document.getElementById('di-start').value, alias: document.getElementById('di-alias').value }, '設定を保存しました'); }
+function diClose() { if (confirm(DI.model + ' を一覧から外します。取り込んだデータは残り、同じ機種の納入指示書を取り込むとまた表示されます。\n\nよろしいですか？')) _diSend('diMetaSave', { close: true }, '一覧から外しました'); }
+</script>

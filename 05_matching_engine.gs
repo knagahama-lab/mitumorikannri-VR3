@@ -128,6 +128,8 @@ function autoMatchNewOrders() {
   } catch (e) {
     Logger.log('定期実行エラー: ' + e.message);
   }
+  // 納入指示書⇔注文書の照合シートを最新にする（65_delivery_instruction.gs）
+  try { _diRefreshSheet(); } catch (e2) { Logger.log('[DI refresh] ' + e2.message); }
 }
 
 // ============================================================
