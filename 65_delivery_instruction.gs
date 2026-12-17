@@ -231,6 +231,10 @@ function _diJudge(it, meta, orders, master) {
     code: it.code, name: it.name, unit: it.unit, dest: it.dest, carry: it.carry, total: it.total, ins: it.ins, prevTotal: it.prevTotal, prevIns: it.prevIns, parts: it.parts, days: it.days, memo: it.memo,
     need: need, got: got, diff: need ? got - need : 0, maybe: maybe, judge: judge, rounds: rounds, shortFrom: from, hint: hint, orders: list,
     inMaster: m ? 1 : 0, quoteNo: m ? (m.newQuoteNo || m.quoteNo || '') : '',
+    quotePrice: m ? (m.newPrice || m.quotePrice || '') : '',
+    lastPrice: m ? (m.lastPrice || '') : '',
+    lastDate: m ? (m.lastDate || '') : '',
+    orderPrice: got && list.length ? list.filter(function (o) { return o.on; }).map(function (o) { return o.price; }).filter(Number)[0] || '' : '',
   };
 }
 
@@ -265,9 +269,9 @@ function _diWriteSheet(models) {
   var lock = LockService.getScriptLock();
   if (!lock.tryLock(20000)) return '';
   try {
-    var ss = getSpreadsheet(), sh = ss.getSheetByName(DI_OUT) || ss.insertSheet(DI_OUT), N = 15;
-    var h1 = ['判定', '客先部品コード', '品名', '納入先', '納入指示書', '', '', '注文書', '', '', '', '確認', '', '', ''];
-    var h2 = ['', '', '', '', '発注累計', '納入指示累計', '繰越注残', '注文書の台数', '過不足', '共通の注文書（未確定）', '注文書番号（台数）', '注文不足になる納入日', '弊社見積No', '確認すること', 'メモ'];
+    var ss = getSpreadsheet(), sh = ss.getSheetByName(DI_OUT) || ss.insertSheet(DI_OUT), N = 18;
+    var h1 = ['判定', '客先部品コード', '品名', '納入先', '納入指示書', '', '', '注文書', '', '', '', '単価', '', '', '確認', '', '', ''];
+    var h2 = ['', '', '', '', '発注累計', '納入指示累計', '繰越注残', '注文書の台数', '過不足', '共通の注文書（未確定）', '注文書番号（台数）', '見積単価', '注文単価', '前回発注日', '注文不足になる納入日', '弊社見積No', '確認すること', 'メモ'];
     var rows = [['納入指示書 ⇔ 注文書 照合（' + Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyy/MM/dd HH:mm') + ' 更新）　※自動で書き直すシートです。メモや注文書の選択はシステムの画面で入力してください'].concat(new Array(N - 1).fill('')), h1, h2];
     var section = [], links = [], bad = [], colors = { '注文書あり': '#DCFCE7', '要確認': '#FEF9C3', '不足': '#FEE2E2', '注文書なし': '#FECACA', '指示のみ': '#FFEDD5', '対象外': '#F1F5F9' }, judgeBg = [];
     models.forEach(function (m) {
@@ -278,7 +282,9 @@ function _diWriteSheet(models) {
         if (on.length) links.push({ r: r, list: on });
         if (x.judge === '不足' || x.judge === '注文書なし' || x.judge === '要確認' || x.judge === '指示のみ') bad.push(r);
         judgeBg.push({ r: r, c: colors[x.judge] });
-        rows.push([x.judge, x.code, x.name, x.dest, x.total, x.ins, x.carry, x.got, x.need ? x.diff : '', x.maybe || '', '', x.shortFrom && x.need ? x.shortFrom : '', x.quoteNo || (x.inMaster ? '' : 'マスタ未登録'), x.hint.join('\n'), x.memo]);
+        rows.push([x.judge, x.code, x.name, x.dest, x.total, x.ins, x.carry, x.got, x.need ? x.diff : '', x.maybe || '', '',
+          x.quotePrice || x.lastPrice || '', x.orderPrice || '', x.lastDate || '',
+          x.shortFrom && x.need ? x.shortFrom : '', x.quoteNo || (x.inMaster ? '' : 'マスタ未登録'), x.hint.join('\n'), x.memo]);
       });
     });
     sh.getRange(1, 1, sh.getMaxRows(), sh.getMaxColumns()).breakApart();
@@ -286,17 +292,25 @@ function _diWriteSheet(models) {
     if (sh.getMaxColumns() < N) sh.insertColumnsAfter(sh.getMaxColumns(), N - sh.getMaxColumns());
     if (sh.getMaxRows() < rows.length) sh.insertRowsAfter(sh.getMaxRows(), rows.length - sh.getMaxRows());
     var all = sh.getRange(1, 1, rows.length, N);
-    [2, 11, 12, 13].forEach(function (c) { sh.getRange(1, c, rows.length, 1).setNumberFormat('@'); });
+    [2, 11, 14, 15, 16].forEach(function (c) { sh.getRange(1, c, rows.length, 1).setNumberFormat('@'); });
     sh.getRange(1, 5, rows.length, 6).setNumberFormat('#,##0;[Red]-#,##0');
+    sh.getRange(1, 12, rows.length, 2).setNumberFormat('#,##0');
     all.setValues(rows).setFontSize(10).setVerticalAlignment('middle').setWrap(true);
     sh.getRange(1, 1, 1, N).setWrap(false).setFontWeight('bold').setFontSize(11);
     sh.getRange(2, 1, rows.length - 1, N).setBorder(true, true, true, true, true, true, '#94A3B8', SpreadsheetApp.BorderStyle.SOLID);
     sh.getRange(2, 1, 2, N).setFontWeight('bold').setBackground('#1E3A8A').setFontColor('#FFFFFF').setHorizontalAlignment('center');
     [1, 2, 3, 4].forEach(function (c) { sh.getRange(2, c, 2, 1).mergeVertically(); });
-    sh.getRange(2, 5, 1, 3).merge(); sh.getRange(2, 8, 1, 4).merge(); sh.getRange(2, 12, 1, 4).merge();
+    sh.getRange(2, 5, 1, 3).merge(); sh.getRange(2, 8, 1, 4).merge(); sh.getRange(2, 12, 1, 3).merge(); sh.getRange(2, 15, 1, 4).merge();
     section.forEach(function (r) { sh.getRange(r, 1, 1, N).setBackground('#DBEAFE').setFontWeight('bold').setWrap(false); });
     bad.forEach(function (r) { sh.getRange(r, 8, 1, 2).setBackground('#FFFF00'); });
     judgeBg.forEach(function (x) { sh.getRange(x.r, 1).setBackground(x.c).setFontWeight('bold').setHorizontalAlignment('center'); });
+    // 単価不一致のハイライト（見積単価 ≠ 注文単価）
+    if (rows.length > 3) {
+      var priceRng = sh.getRange(4, 12, rows.length - 3, 2);
+      sh.setConditionalFormatRules((sh.getConditionalFormatRules() || []).concat([
+        SpreadsheetApp.newConditionalFormatRule().whenFormulaSatisfied('=AND($L4<>"",$M4<>"",$L4<>$M4)').setBackground('#FEE2E2').setFontColor('#B91C1C').setRanges([priceRng]).build(),
+      ]));
+    }
     links.forEach(function (l) {
       var text = '', pos = [];
       l.list.forEach(function (o) { if (text) text += '\n'; var s = text.length; text += o.no + '（' + o.qty.toLocaleString() + '）'; if (/^https?:/.test(o.url)) pos.push([s, text.length, o.url]); });
@@ -305,7 +319,7 @@ function _diWriteSheet(models) {
       sh.getRange(l.r, 11).setRichTextValue(b.build());
     });
     sh.setFrozenRows(3);
-    [90, 105, 280, 130, 75, 85, 75, 90, 70, 95, 150, 110, 100, 320, 160].forEach(function (w, i) { sh.setColumnWidth(i + 1, w); });
+    [90, 105, 280, 130, 75, 85, 75, 90, 70, 95, 150, 80, 80, 90, 110, 100, 320, 160].forEach(function (w, i) { sh.setColumnWidth(i + 1, w); });
     return ss.getUrl() + '#gid=' + sh.getSheetId();
   } finally { lock.releaseLock(); }
 }

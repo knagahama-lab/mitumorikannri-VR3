@@ -303,6 +303,73 @@ function _cpExportSheet(ss, now) {
   } catch (e) { Logger.log('[cpExport trigger] ' + e.message); }
   return rows.length;
 }
+// ------------------------------------------------------------
+// 発注書一覧シートを共有スプレッドシートに書き出す
+//   客先コード × 注文書ごとに1行。納品指示書スプレッド側で
+//   VLOOKUP / IMPORTRANGE で注文番号・単価・数量・発行日を引ける
+// ------------------------------------------------------------
+var CP_ORD_HEADERS = ['客先部品コード', '品名', '注文書番号', '単価', '発注数量', '発注日', '納入日', '機種コード', '見積No', '注文PDF', '管理ID', '伝票番号'];
+function _cpOrderExportSheet(ss, now) {
+  var lines = _cpmOrderLines();
+  // 有効な注文書だけ（キャンセル等は除く）
+  var dead = { 'キャンセル': 1, 'ボツ': 1, '旧見積': 1, '失注': 1 };
+  var master = _cpMaster();
+  var rows = [];
+  lines.forEach(function (l) {
+    if (dead[l.status]) return;
+    if (!l.code && !l.name) return;
+    var code = l.code || '';
+    var m = code ? master[code] : null;
+    var quoteNo = m ? (m.newQuoteNo || m.quoteNo || '') : (l.linkedQuote || '');
+    rows.push([
+      code,                                    // 客先部品コード
+      l.name || '',                            // 品名
+      l.orderNo || '',                         // 注文書番号
+      l.price || '',                           // 単価
+      l.qty || '',                             // 発注数量
+      l.orderDate || '',                       // 発注日
+      l.delivery ? _cpDate(l.delivery) : '',   // 納入日
+      l.modelCode || '',                       // 機種コード
+      quoteNo,                                 // 見積No
+      l.orderPdfUrl || '',                     // 注文PDF
+      l.mgmtId || '',                          // 管理ID
+      l.slipNo || '',                          // 伝票番号
+    ]);
+  });
+  // 発注日の新しい順
+  rows.sort(function (a, b) { return String(b[5]).localeCompare(String(a[5])) || String(b[2]).localeCompare(String(a[2])); });
+
+  var H = CP_ORD_HEADERS, sh = ss.getSheetByName('発注書一覧') || ss.insertSheet('発注書一覧');
+  sh.clear();
+  var f = sh.getFilter(); if (f) f.remove();
+  sh.getRange(1, 1, 1, H.length).setValues([H]).setBackground('#E0F2FE').setFontWeight('bold').setFontSize(10).setWrap(true);
+  if (rows.length) {
+    sh.getRange(2, 1, rows.length, H.length).setNumberFormat('@');
+    sh.getRange(2, 4, rows.length, 1).setNumberFormat('#,##0');   // 単価
+    sh.getRange(2, 5, rows.length, 1).setNumberFormat('#,##0');   // 数量
+    sh.getRange(2, 1, rows.length, H.length).setValues(rows);
+    sh.getRange(1, 1, rows.length + 1, H.length).createFilter();
+    // 条件付き書式：単価が空 → 薄い赤
+    var rng = sh.getRange(2, 4, rows.length, 1);
+    sh.setConditionalFormatRules([
+      SpreadsheetApp.newConditionalFormatRule().whenCellEmpty().setBackground('#FEE2E2').setRanges([rng]).build(),
+    ]);
+  }
+  sh.setFrozenRows(1); sh.setFrozenColumns(2);
+  [120, 280, 100, 80, 80, 90, 90, 80, 90, 60, 60, 80].forEach(function (w, i) { sh.setColumnWidth(i + 1, w); });
+  // 注文PDF列にHYPERLINK
+  if (rows.length) {
+    var pdfCol = 10;
+    rows.forEach(function (r, i) {
+      if (r[pdfCol - 1] && /^https?:/.test(r[pdfCol - 1])) {
+        sh.getRange(i + 2, pdfCol).setFormula('=HYPERLINK("' + r[pdfCol - 1].replace(/"/g, '""') + '","📄PDF")');
+      }
+    });
+  }
+  sh.getRange(1, H.length + 2).setValue('最終更新: ' + now + '（見積管理VR3からの転記。こちらで編集しても戻りません。毎朝6時に自動更新）');
+  return rows.length;
+}
+
 /** 毎朝の自動転記（共有スプレッドが設定済みの時だけ） */
 function compExportDaily() {
   if (!_csCfg().shareSsId) return;

@@ -541,6 +541,10 @@ function apiCompExport() {
     var aqN = 0;
     if (typeof _aqExportSheet === 'function') { try { aqN = _aqExportSheet(ss, now); } catch (e) { Logger.log('[compExport aq] ' + e.message); } }
 
+    // 発注書一覧（56_comp_price.gs）
+    var ordN = 0;
+    if (typeof _cpOrderExportSheet === 'function') { try { ordN = _cpOrderExportSheet(ss, now); } catch (e) { Logger.log('[compExport ord] ' + e.message); } }
+
     // 既定の空シートが残っていたら消す
     ss.getSheets().forEach(function (sh) {
       if (['シート1', 'Sheet1'].indexOf(sh.getName()) >= 0 && ss.getSheets().length > 1) {
@@ -549,7 +553,7 @@ function apiCompExport() {
     });
 
     return { success: true, url: ss.getUrl(), ssId: ss.getId(),
-             message: '明細' + lines.length + '行・機種' + models.length + '件' + (cpN ? '・単価' + cpN + '行' : '') + (aqN ? '・組立費' + aqN + '行' : '') + 'を転記しました' };
+             message: '明細' + lines.length + '行・機種' + models.length + '件' + (cpN ? '・単価' + cpN + '行' : '') + (aqN ? '・組立費' + aqN + '行' : '') + (ordN ? '・発注書' + ordN + '行' : '') + 'を転記しました' };
   } catch (e) { return { success: false, error: _csErr(e) }; }
 }
 
