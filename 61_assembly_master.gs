@@ -22,9 +22,9 @@ var AM_HIST_SHEET = '組立費マスタ_履歴';
 var AM_DOC_SHEET = '組立費マスタ_添付';
 var AM_FOLDER_NAME = '組立費マスタ_添付';
 var AM_PROP_FOLDER_ID = 'AM_DOC_FOLDER_ID';
-var AM_BANDS = ['見本機', '1～1,000', '1,001～2,500', '2,501～3,500', '3,501～5,000', '5,001～10,000', '10,001～', 'ALL中古基板使用', 'D基板中古使用'];
+var AM_BANDS = ['見本機', '1～1,000', '1,001～2,500', '2,501～3,500', '3,501～5,000', '5,001～10,000', '10,001～', 'ALL中古基板使用', 'D基板中古使用', 'アフター用（ハーネス無）', '主基板（基板入力）'];
 var AM_BAND_ALIAS = { '中古基板使用': 'ALL中古基板使用' };   // 旧名（添付・機種の構成に保存済みのものを読み替える）
-var AM_BASE_BANDS = 8;   // シートで左側に並ぶ列の数。9番目（D基板中古使用）は後から足したので右端の列にある
+var AM_BASE_BANDS = 8;   // シートで左側に並ぶ列の数。9番目以降（D基板中古使用・アフター用・主基板）は後から足したので右端に「原価・販売単価」の2列ずつある
 var AM_DOC_KINDS = ['提出見積書', 'コスト査定表', '仕入見積書'];
 var AM_ITEMS = ['組立費', '解体費', 'ICT検査費', 'FCT検査費'];   // 解体費・ICT検査費・FCT検査費 = エコリユース（中古基板の再利用）
 var AM_HEADERS = (function () {
@@ -32,10 +32,10 @@ var AM_HEADERS = (function () {
   var base = AM_BANDS.slice(0, AM_BASE_BANDS);
   base.forEach(function (b) { h.push('原価_' + b); });
   base.forEach(function (b) { h.push('販売単価_' + b); });
-  return h.concat(['見積No', '備考', '状態', '登録日時', '更新日時', '更新者'], AM_DOC_KINDS.map(function (k) { return k + '（最新）'; }), ['費目', '対象機種', '原価_' + AM_BANDS[8], '販売単価_' + AM_BANDS[8]]);
+  return h.concat(['見積No', '備考', '状態', '登録日時', '更新日時', '更新者'], AM_DOC_KINDS.map(function (k) { return k + '（最新）'; }), ['費目', '対象機種'], [].concat.apply([], AM_BANDS.slice(AM_BASE_BANDS).map(function (b) { return ['原価_' + b, '販売単価_' + b]; })));
 })();
 var AM_C = { ID: 1, FRAME: 2, KIND: 3, COST: 4, SALE: 12, QUOTE: 20, NOTE: 21, STATUS: 22, CREATED: 23, UPDATED: 24, UPDATER: 25, DOC: 26, ITEM: 29, TARGET: 30, COST2: 31, SALE2: 32 };   // 費目より右は後から足した列
-var AM_NCOLS = AM_HEADERS.length;   // 32
+var AM_NCOLS = AM_HEADERS.length;   // 36（9番目以降の区分は 31列目から原価・販売単価の2列ずつ）
 var AM_INITIAL_ORDER = ['NA', 'A', 'D', 'C', 'E'];   // 頭文字の並び順（一覧は 52_assembly_quotes.gs の設定を使う）
 var AM_HIST_HEADERS = ['日時', '行ID', '枠構成', '基板種別', '項目', '変更前', '変更後', '差額', '適用日', '理由', '入力者'];
 var AM_DOC_HEADERS = ['書類ID', '行ID', '枠構成', '基板種別', '区分', 'ファイル名', 'URL', 'メモ', '登録者', '登録日時', 'ロット数'];   // ロット数：空欄＝全体、複数は「、」区切り
@@ -59,13 +59,15 @@ function _amTargetInitial(t) { return !t ? '' : _amInitials().indexOf(t) >= 0 ? 
 /** 履歴・添付・ファイル名に書く枠構成（対象機種つき） */
 function _amFrameLabel(target, frame) { return (target ? target + ' ' : '') + frame; }
 /** 行の単価（9区分）を並び順どおりに取り出す */
-function _amPrices(r, col, col2) { return r.slice(col - 1, col - 1 + AM_BASE_BANDS).concat([r[col2 - 1]]); }
+function _amPrices(r, col, col2) { var x = r.slice(col - 1, col - 1 + AM_BASE_BANDS); for (var i = AM_BASE_BANDS; i < AM_BANDS.length; i++) { var v = r[col2 - 1 + (i - AM_BASE_BANDS) * 2]; x.push(v === undefined ? '' : v); } return x; }
+/** 9番目以降の区分を右端の列に書く形（原価・販売単価の交互） */
+function _amExtra(cost, sale) { var o = []; for (var i = AM_BASE_BANDS; i < AM_BANDS.length; i++) o.push(cost[i] === undefined ? '' : cost[i], sale[i] === undefined ? '' : sale[i]); return o; }
 /** 1行分の配列を作る（AM_HEADERS の並び） */
 function _amBuildRow(o) {
   var r = [o.id, o.frame, o.kind].concat(o.cost.slice(0, AM_BASE_BANDS), o.sale.slice(0, AM_BASE_BANDS), [o.quoteNo || '', o.note || '', o.status || '現行', o.now, o.now, o.user]);
   while (r.length < AM_NCOLS) r.push('');
   r[AM_C.ITEM - 1] = o.item || '組立費'; r[AM_C.TARGET - 1] = o.target || '';
-  r[AM_C.COST2 - 1] = o.cost[8] === undefined ? '' : o.cost[8]; r[AM_C.SALE2 - 1] = o.sale[8] === undefined ? '' : o.sale[8];
+  _amExtra(o.cost, o.sale).forEach(function (v, i) { r[AM_C.COST2 - 1 + i] = v; });
   return r;
 }
 function _amKey(target, f, k, it) { return [String(target || ''), _bpNormName(f), _bpNormName(k), String(it || '') || '組立費'].join('|'); }
@@ -82,7 +84,7 @@ function _amSheets() {
   if (main.getRange(1, 1, 1, AM_NCOLS).getValues()[0].join('\t') !== AM_HEADERS.join('\t')) {
     main.getRange(1, 1, 1, AM_NCOLS).setValues([AM_HEADERS]).setFontWeight('bold').setBackground('#E3F2FD').setWrap(true);
     main.getRange(1, AM_C.SALE, 1, AM_BASE_BANDS).setBackground('#FEF08A');
-    main.getRange(1, AM_C.SALE2).setBackground('#FEF08A');
+    for (var si = AM_C.SALE2; si <= AM_NCOLS; si += 2) main.getRange(1, si).setBackground('#FEF08A');
     main.getRange(1, AM_C.DOC, 1, AM_DOC_KINDS.length).setBackground('#E8F5E9');
     main.setFrozenRows(1); main.setFrozenColumns(3);
     main.getRange(2, AM_C.CREATED, main.getMaxRows() - 1, 2).setNumberFormat('@');
@@ -236,7 +238,7 @@ function apiAsmSave(p) {
     var rowNum = idx + 2;
     sh.main.getRange(rowNum, 2, 1, upd.length).setValues([upd]);
     sh.main.getRange(rowNum, AM_C.UPDATED, 1, 2).setValues([[now, user]]);
-    sh.main.getRange(rowNum, AM_C.ITEM, 1, 4).setValues([[item, target, cost[8], sale[8]]]);
+    sh.main.getRange(rowNum, AM_C.ITEM, 1, AM_NCOLS - AM_C.ITEM + 1).setValues([[item, target].concat(_amExtra(cost, sale))]);
     if (hist.length) sh.hist.getRange(sh.hist.getLastRow() + 1, 1, hist.length, AM_HIST_HEADERS.length).setValues(hist);
     return { success: true, id: String(cur[0]), historyAdded: hist.length };
   } catch (e) {

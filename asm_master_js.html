@@ -20,7 +20,7 @@
   table.asm .asm-item{ display:inline-block; margin-top:2px; padding:0 6px; border-radius:8px; background:#16a34a; color:#fff; font-size:10.5px; font-weight:700; }
   table.asm tr.asm-sum td{ background:#dcfce7; font-weight:700; }
   table.asm tr.asm-sum.sale td.v{ background:#bbf7d0; }
-  .asm-bands{ display:grid; grid-template-columns:80px repeat(9, minmax(0,1fr)); gap:4px; align-items:center; font-size:11px; }
+  .asm-bands{ display:grid; grid-template-columns:80px repeat(11, minmax(0,1fr)); gap:4px; align-items:center; font-size:11px; }
   .asm-bands input{ width:100%; padding:5px 6px; border:1px solid var(--border); border-radius:5px; font-size:12px; text-align:right; box-sizing:border-box; }
   .asm-bands .h{ font-weight:700; color:var(--text-sub); text-align:center; }
   .asm-bands .sale input{ background:#fefce8; }
@@ -32,7 +32,7 @@
 // ============================================================
 const ASM_ITEMS = ['組立費', '解体費', 'ICT検査費', 'FCT検査費'];   // 解体費・ICT検査費・FCT検査費 = エコリユース
 const _asmIsEco = r => r.item && r.item !== '組立費';
-const ASM_BANDS0 = ['見本機', '1～1,000', '1,001～2,500', '2,501～3,500', '3,501～5,000', '5,001～10,000', '10,001～', 'ALL中古基板使用', 'D基板中古使用'];
+const ASM_BANDS0 = ['見本機', '1～1,000', '1,001～2,500', '2,501～3,500', '3,501～5,000', '5,001～10,000', '10,001～', 'ALL中古基板使用', 'D基板中古使用', 'アフター用（ハーネス無）', '主基板（基板入力）'];
 const ASM = { target: '', initials: ['NA', 'A', 'D', 'C', 'E'], ecoOnly: false, rows: [], bands: [], docKinds: ['提出見積書', 'コスト査定表', '仕入見積書'], loaded: false, loading: false, frame: '', q: '', showOff: false, edit: null, docsId: null };
 const ASM_DOC_ACCEPT = '.pdf,.png,.jpg,.jpeg,.xlsx,.xls,.xlsm,.csv';
 const _asmV = v => v === '' || v == null ? '' : v === '-' ? '-' : Number(v).toLocaleString('ja-JP', { maximumFractionDigits: 2 });
@@ -137,9 +137,9 @@ function asmRenderInto(el) {
   if (!rows.length) { el.innerHTML = html + '<div class="loading">該当なし</div>'; return; }
   const B = ASM.bands;
   html += `<div class="bpt-wrap"><table class="asm"><thead>
-    <tr><th rowspan="2">基板種別</th><th rowspan="2">区分</th><th rowspan="2">見本機</th><th colspan="6">数量帯別単価（生産台数）</th><th colspan="2">中古基板使用</th>
+    <tr><th rowspan="2">基板種別</th><th rowspan="2">区分</th><th rowspan="2">見本機</th><th colspan="6">数量帯別単価（生産台数）</th><th colspan="2">中古基板使用</th>${B.length > 9 ? `<th colspan="${B.length - 9}">その他</th>` : ''}
         <th rowspan="2">見積No</th><th rowspan="2">備考</th><th rowspan="2">添付資料</th><th rowspan="2">操作</th></tr>
-    <tr>${B.slice(1, 7).map(b => `<th>${_esc(b)}</th>`).join('')}<th>ALL中古</th><th>D基板中古</th></tr></thead><tbody>`;
+    <tr>${B.slice(1, 7).map(b => `<th>${_esc(b)}</th>`).join('')}<th>ALL中古</th><th>D基板中古</th>${B.slice(9).map(b => `<th>${_esc(b)}</th>`).join('')}</tr></thead><tbody>`;
   let curFrame = null, curSec = null;
   const view = _asmView();
   const sumRow = (sec, frame, kind) => {
@@ -151,8 +151,8 @@ function asmRenderInto(el) {
       <tr class="asm-sum sale"><td>販売単価</td>${sl.map((v, i) => { const d = _asmIsNum(v) && _asmIsNum(c[i]) ? Math.round((v - c[i]) * 100) / 100 : null; return `<td class="num v">${_asmV(v)}${d === null ? '' : `<span class="asm-p ${d < 0 ? 'asm-bad' : 'asm-ok'}">${d < 0 ? '⚠ ' : '+'}${d.toLocaleString('ja-JP', { maximumFractionDigits: 2 })}</span>`}</td>`; }).join('')}</tr>`;
   };
   rows.forEach(({ r, sec, fb }, ri) => {
-    if (sec !== curSec) { curSec = sec; curFrame = null; html += `<tr class="asm-tgt"><td colspan="15">${_esc(_asmTargetLabel(sec))}</td></tr>`; }
-    if (r.frame !== curFrame) { curFrame = r.frame; html += `<tr class="asm-frame"><td colspan="15">${_esc(sec ? sec + '　' : '')}${_esc(r.frame)}</td></tr>`; }
+    if (sec !== curSec) { curSec = sec; curFrame = null; html += `<tr class="asm-tgt"><td colspan="${B.length + 6}">${_esc(_asmTargetLabel(sec))}</td></tr>`; }
+    if (r.frame !== curFrame) { curFrame = r.frame; html += `<tr class="asm-frame"><td colspan="${B.length + 6}">${_esc(sec ? sec + '　' : '')}${_esc(r.frame)}</td></tr>`; }
     const off = r.status === '廃止' ? ' asm-off' : fb ? ' asm-fb' : '';
     const clip = (kind, i) => {
       const d = r.bandDocs && r.bandDocs[kind] && r.bandDocs[kind][i];
