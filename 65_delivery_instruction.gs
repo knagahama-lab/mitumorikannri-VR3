@@ -305,11 +305,12 @@ function _diWriteSheet(models) {
     bad.forEach(function (r) { sh.getRange(r, 8, 1, 2).setBackground('#FFFF00'); });
     judgeBg.forEach(function (x) { sh.getRange(x.r, 1).setBackground(x.c).setFontWeight('bold').setHorizontalAlignment('center'); });
     // 単価不一致のハイライト（見積単価 ≠ 注文単価）
-    if (rows.length > 3) {
+    if (rows.length <= 3) sh.setConditionalFormatRules([]);
+    else {
       var priceRng = sh.getRange(4, 12, rows.length - 3, 2);
-      sh.setConditionalFormatRules((sh.getConditionalFormatRules() || []).concat([
+      sh.setConditionalFormatRules([   // システムだけが書くシートなので毎回置き換える（足し続けると毎時ルールが増える）
         SpreadsheetApp.newConditionalFormatRule().whenFormulaSatisfied('=AND($L4<>"",$M4<>"",$L4<>$M4)').setBackground('#FEE2E2').setFontColor('#B91C1C').setRanges([priceRng]).build(),
-      ]));
+      ]);
     }
     links.forEach(function (l) {
       var text = '', pos = [];
